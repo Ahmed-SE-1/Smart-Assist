@@ -1,0 +1,30 @@
+/mingw64/libexec/git-core/git-sh-setup: line 348: cd: .git: Not a directory
+Unable to determine absolute path of git directory
+CMake Error at C:/Users/LAPTOPS LOUNGE/.espressif/tools/cmake/3.24.0/share/cmake-3.24/Modules/CMakeTestCCompiler.cmake:69 (message):
+  The C compiler
+
+    "X:/.espressif/tools/xtensa-esp32-elf/esp-12.2.0_20230208/xtensa-esp32-elf/bin/xtensa-esp32-elf-gcc.exe"
+
+  is not able to compile a simple test program.
+
+  It fails with the following output:
+
+    Change Dir: D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2_short/CMakeFiles/CMakeTmp
+    
+    Run Build Command(s):X:/.espressif/tools/ninja/1.10.2/ninja.exe cmTC_fb41f && [1/2] Building C object CMakeFiles/cmTC_fb41f.dir/testCCompiler.c.obj
+    [2/2] Linking C executable cmTC_fb41f
+    FAILED: cmTC_fb41f 
+    cmd.exe /C "cd . && X:\.espressif\tools\xtensa-esp32-elf\esp-12.2.0_20230208\xtensa-esp32-elf\bin\xtensa-esp32-elf-gcc.exe -mlongcalls -Wno-frame-address  CMakeFiles/cmTC_fb41f.dir/testCCompiler.c.obj -o cmTC_fb41f   && cd ."
+    The system cannot find the drive specified.
+    ninja: build stopped: subcommand failed.
+    
+    
+
+  
+
+  CMake will not be able to correctly generate this project.
+Call Stack (most recent call first):
+  X:/esp/esp-idf-v5.1.4/tools/cmake/project.cmake:505 (__project)
+  CMakeLists.txt:15 (project)
+
+

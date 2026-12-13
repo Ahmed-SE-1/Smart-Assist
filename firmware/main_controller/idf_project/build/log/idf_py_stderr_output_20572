@@ -1,0 +1,17 @@
+Compiler supported targets: xtensa-esp32-elf
+
+ESP Insights Project commit: 766a31f-dirty
+ESP RainMaker Project commit: 766a31f-dirty
+CMake Error:
+  Running
+
+   'C:/Users/LAPTOP~1/ESPRES~1/tools/ninja/110~1.2/ninja.exe' '-C' 'D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build' '-t' 'restat' 'build.ninja'
+
+  failed with:
+
+   ninja: error: failed recompaction: Permission denied
+
+
+
+CMake Generate step failed.  Build files cannot be regenerated correctly.
+ninja: error: rebuilding 'build.ninja': subcommand failed

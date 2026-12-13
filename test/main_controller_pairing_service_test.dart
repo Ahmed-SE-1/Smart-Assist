@@ -15,6 +15,7 @@ import 'package:smart_home/services/main_controller_worker_client.dart';
 
 class _FakeControllerApi implements MainControllerApi {
   final calls = <({String name, Map<String, dynamic> payload})>[];
+  Completer<Map<String, dynamic>>? sessionCompleter;
   Map<String, dynamic> sessionResponse = {
     'token': List.filled(43, 'a').join(),
     'expiresAt':
@@ -23,6 +24,7 @@ class _FakeControllerApi implements MainControllerApi {
   Object? sessionError;
   Map<String, dynamic> unpairResponse = const {};
   Map<String, dynamic> unpairStatusResponse = const {};
+  Map<String, dynamic> commandResponse = const {};
 
   @override
   Future<Map<String, dynamic>> post(
@@ -32,16 +34,19 @@ class _FakeControllerApi implements MainControllerApi {
     final functionName = switch (path) {
       '/v1/controller/pairing-sessions' => 'createControllerPairingSession',
       '/v1/controller/unpair-operations' => 'requestMainControllerUnpair',
+      '/v1/controller/commands' => 'sendDeviceCommand',
       _ when path.endsWith('/retry') => 'retryMainControllerUnpair',
       _ => 'unknown',
     };
     calls.add((name: functionName, payload: payload));
     if (functionName == 'createControllerPairingSession') {
       if (sessionError case final error?) throw error;
+      if (sessionCompleter case final completer?) return completer.future;
       return sessionResponse;
     }
     if (functionName == 'requestMainControllerUnpair') return unpairResponse;
     if (functionName == 'retryMainControllerUnpair') return unpairResponse;
+    if (functionName == 'sendDeviceCommand') return commandResponse;
     fail('Unexpected Worker route $path');
   }
 
@@ -170,7 +175,7 @@ const _device = MainControllerBleDevice(
   name: 'SmartAssist',
   rssi: -45,
 );
-const _controllerId = 'CTRL_abcdefgh1234';
+const _controllerId = 'CTRL_abcdef123456';
 
 Future<void> _pumpPairingScreen(
   WidgetTester tester,
@@ -193,7 +198,7 @@ Future<void> _pumpPairingScreen(
 }
 
 FilledButton _startPairingButton(WidgetTester tester) => tester
-    .widget<FilledButton>(find.widgetWithText(FilledButton, 'Start pairing'));
+    .widget<FilledButton>(find.widgetWithText(FilledButton, 'Add Controller'));
 
 void _respond(
   _FakeBleConnection connection, {
@@ -219,6 +224,67 @@ void _respond(
 }
 
 void main() {
+  test(
+    'remote relay commands use Worker and remain pending until acknowledged',
+    () async {
+      final harness = _Harness();
+      const command = DeviceCommand(
+        commandId: '123e4567-e89b-42d3-a456-426614174000',
+      houseId: 'owner-1',
+        controllerId: 'CTRL_abcdef123456',
+        roomId: 'room-1',
+        nodeId: 'ROOM1_NODE',
+        deviceId: 'light-1',
+        channel: 2,
+        state: 'ON',
+      );
+      harness.callable.commandResponse = {
+        'commandId': command.commandId,
+        'status': 'queued',
+      };
+
+      final result = await harness.service.sendRemoteDeviceCommand(
+        _owner,
+        command,
+      );
+
+      expect(result.success, isTrue);
+      expect(result.method, 'worker_pending');
+      expect(result.message, contains('unconfirmed'));
+      expect(harness.callable.calls.single.name, 'sendDeviceCommand');
+      expect(
+        harness.callable.calls.single.payload['commandId'],
+        command.commandId,
+      );
+    },
+  );
+
+  test(
+    'unapproved or unassigned members cannot send remote commands',
+    () async {
+      final harness = _Harness();
+      const command = DeviceCommand(
+        commandId: '123e4567-e89b-42d3-a456-426614174000',
+      houseId: 'owner-1',
+        controllerId: 'CTRL_abcdef123456',
+        roomId: 'room-1',
+        nodeId: 'ROOM1_NODE',
+        deviceId: 'light-1',
+        channel: 2,
+        state: 'ON',
+      );
+      final member = _owner.copyWith(role: UserRole.member);
+
+      final result = await harness.service.sendRemoteDeviceCommand(
+        member,
+        command,
+      );
+
+      expect(result.success, isFalse);
+      expect(harness.callable.calls, isEmpty);
+    },
+  );
+
   test(
     'members and unapproved owners cannot create pairing sessions',
     () async {
@@ -493,6 +559,30 @@ void main() {
     },
   );
 
+  testWidgets('duplicate pairing taps create only one enrollment session', (
+    tester,
+  ) async {
+    final harness = _Harness();
+    final completer = Completer<Map<String, dynamic>>();
+    harness.callable.sessionCompleter = completer;
+    await _pumpPairingScreen(tester, harness, user: _owner);
+
+    await tester.tap(find.text('Add Controller'));
+    await tester.pump();
+    expect(_startPairingButton(tester).onPressed, isNull);
+    await tester.tap(find.text('Add Controller'));
+    await tester.pump();
+    expect(
+      harness.callable.calls.where(
+        (call) => call.name == 'createControllerPairingSession',
+      ),
+      hasLength(1),
+    );
+
+    completer.complete(harness.callable.sessionResponse);
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('successfully read House with no controller allows pairing', (
     tester,
   ) async {
@@ -549,7 +639,7 @@ void main() {
         user: _owner,
         authenticated: false,
       );
-      expect(find.text('Start pairing'), findsNothing);
+      expect(find.text('Add Controller'), findsNothing);
 
       final memberHarness = _Harness();
       await _pumpPairingScreen(
@@ -557,7 +647,7 @@ void main() {
         memberHarness,
         user: _owner.copyWith(role: UserRole.member),
       );
-      expect(find.text('Start pairing'), findsNothing);
+      expect(find.text('Add Controller'), findsNothing);
 
       final unapprovedHarness = _Harness();
       await _pumpPairingScreen(
@@ -565,7 +655,7 @@ void main() {
         unapprovedHarness,
         user: _owner.copyWith(isApproved: false),
       );
-      expect(find.text('Start pairing'), findsNothing);
+      expect(find.text('Add Controller'), findsNothing);
 
       final missingHouseHarness = _Harness();
       await _pumpPairingScreen(
@@ -573,11 +663,11 @@ void main() {
         missingHouseHarness,
         user: _owner.copyWith(houseId: '   '),
       );
-      expect(find.text('Start pairing'), findsNothing);
+      expect(find.text('Add Controller'), findsNothing);
 
       final missingUserHarness = _Harness();
       await _pumpPairingScreen(tester, missingUserHarness, user: null);
-      expect(find.text('Start pairing'), findsNothing);
+      expect(find.text('Add Controller'), findsNothing);
     },
   );
 
@@ -596,7 +686,7 @@ void main() {
     );
 
     await _pumpPairingScreen(tester, harness, user: _owner);
-    await tester.tap(find.text('Start pairing'));
+    await tester.tap(find.text('Add Controller'));
     await tester.pumpAndSettle();
 
     expect(find.text('Pairing session service was not found.'), findsOneWidget);
@@ -695,7 +785,7 @@ void main() {
         find.textContaining('Only an approved House owner'),
         findsOneWidget,
       );
-      expect(find.text('Start pairing'), findsNothing);
+      expect(find.text('Add Controller'), findsNothing);
     },
   );
 

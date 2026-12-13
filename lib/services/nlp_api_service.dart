@@ -15,7 +15,8 @@ class NlpApiConfig {
   NlpApiConfig._();
 
   /// Hugging Face Space (Gradio) ka direct address.
-  static const String baseUrl = 'http://10.205.224.155:7860';
+  static const String baseUrl =
+    'https://aqeelabdullah654-nlp-model.hf.space';
 
   /// `api_name="predict"` jo app.py me set hai.
   static const String apiName = 'predict';

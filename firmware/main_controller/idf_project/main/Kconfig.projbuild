@@ -23,4 +23,13 @@ config SMARTASSIST_WORKER_BASE_URL
         https://<verified-worker-host>.workers.dev. Leave empty until the
         actual Cloudflare account and workers.dev hostname are configured.
 
+config SMARTASSIST_REPROVISION_GPIO
+    int "Optional active-low provisioning button GPIO (-1 disables)"
+    range -1 39
+    default -1
+    help
+        Configure only a board-verified, safe GPIO connected to a physical
+        button. Holding it low for five seconds opens the temporary setup AP.
+        The default disables this feature; do not guess a pin assignment.
+
 endmenu

@@ -1,7 +1,7 @@
 idf_component_register(
   SRCS "main.cpp" "firmware.cpp"
   INCLUDE_DIRS "."
-  REQUIRES arduino-esp32 nvs_flash spi_flash freertos
+  REQUIRES arduino-esp32 mbedtls nvs_flash spi_flash freertos
 )
 
 set(ARDUINOJSON_INCLUDE "${PROJECT_DIR}/managed_components/bblanchon__arduinojson/src")

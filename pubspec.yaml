@@ -18,6 +18,7 @@ dependencies:
   speech_to_text: ^7.3.0
   flutter_tts: ^3.8.3
   http: ^1.2.0            # NLP backend (Urdu/English intent) ke REST calls ke liye
+  crypto: ^3.0.6
   permission_handler: ^11.0.1
   torch_light: ^1.0.1      # Flashlight control ke liye
   cupertino_icons: ^1.0.8

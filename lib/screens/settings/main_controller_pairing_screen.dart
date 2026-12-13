@@ -38,12 +38,20 @@ class _MainControllerPairingScreenState
   String? _message;
   bool _messageIsError = false;
   String? _lastStatusErrorLog;
+  final _setupPasswordController = TextEditingController();
+  final _wifiSsidController = TextEditingController();
+  final _wifiPasswordController = TextEditingController();
+  bool _wifiPasswordVisible = false;
+  String? _legacyMigrationControllerId;
+  bool _reconfiguringWifi = false;
 
   @override
   void dispose() {
     _scanTimer?.cancel();
     _unpairPollTimer?.cancel();
     _scanSubscription?.cancel();
+    _setupPasswordController.clear();
+    _wifiPasswordController.clear();
     // The token is only referenced in this State and is discarded on exit.
     _session = null;
     super.dispose();
@@ -57,6 +65,7 @@ class _MainControllerPairingScreenState
       user.houseId!.trim().isNotEmpty;
 
   Future<void> _startPairing(User user) async {
+    if (_starting || _pairing || _unpairing) return;
     if (!_canManage(user)) {
       _showMessage(
         'Only an approved House owner can pair a controller.',
@@ -68,18 +77,21 @@ class _MainControllerPairingScreenState
     setState(() {
       _starting = true;
       _message = null;
-      _progress = 'Creating a secure pairing session…';
+      _messageIsError = false;
+      _progress = 'Creating an owner-authorized enrollment session…';
       _devices.clear();
     });
     try {
       final session = await service.createPairingSession(user);
       if (!mounted) return;
       _session = session;
+      _legacyMigrationControllerId = null;
       setState(() {
         _starting = false;
         _progress = null;
+        _message =
+            'Connect your phone to the controller setup Wi-Fi. It may show “No Internet”; remain connected, return here, then enter your home Wi-Fi details.';
       });
-      _startScan();
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -88,6 +100,105 @@ class _MainControllerPairingScreenState
       });
       _showMessage(_friendlyError(error), error: true);
     }
+  }
+
+  Future<void> _submitSoftApProvisioning(User user) async {
+    if (_pairing || _starting || _unpairing) return;
+    final session = _session;
+    if (!_reconfiguringWifi &&
+        (session == null || !session.expiresAt.isAfter(DateTime.now()))) {
+      _showMessage('Start a new authorized setup session first.', error: true);
+      return;
+    }
+    final setup = ref.read(softApProvisioningServiceProvider);
+    setState(() {
+      _pairing = true;
+      _message = null;
+      _messageIsError = false;
+      _progress = 'Authenticating the controller setup session…';
+    });
+    try {
+      await setup.createSession(_setupPasswordController.text);
+      _setupPasswordController.clear();
+      if (!mounted) return;
+      setState(() => _progress = 'Sending home Wi-Fi configuration…');
+      await setup.submit(
+        ssid: _wifiSsidController.text.trim(),
+        wifiPassword: _wifiPasswordController.text,
+        pairingToken: session?.token ?? '',
+      );
+      final deadline = DateTime.now().add(const Duration(minutes: 4));
+      while (DateTime.now().isBefore(deadline)) {
+        await Future<void>.delayed(const Duration(seconds: 2));
+        if (!mounted) return;
+        final status = await setup.status();
+        final phase = status['phase'];
+        final stage = switch (phase) {
+          'connecting_wifi' => 'Connecting controller to home Wi-Fi…',
+          'claiming' => 'Registering controller with the backend…',
+          'connecting_mqtt' => 'Connecting controller to MQTT…',
+          'complete' => 'Verifying controller assignment…',
+          'failed' =>
+            'Controller setup failed: ${status['error'] ?? 'unknown error'}',
+          _ => 'Waiting for controller…',
+        };
+        setState(() => _progress = stage);
+        if (phase == 'failed') {
+          throw StateError(stage);
+        }
+        if (status['backendRegistered'] == true &&
+            status['mqttConnected'] == true) {
+          final house =
+              await FirebaseFirestore.instance
+                  .collection('houses')
+                  .doc(user.houseId)
+                  .get();
+          final controllerId = house.data()?['mainControllerId'];
+          if (controllerId is! String ||
+              controllerId.isEmpty ||
+              controllerId != status['controllerId']) {
+            throw StateError(
+              'The backend has not confirmed this House assignment yet.',
+            );
+          }
+          if (mounted) {
+            setState(() {
+              _pairing = false;
+              _progress = null;
+              _message = 'Main Controller enrolled and connected to MQTT.';
+              _session = null;
+              _reconfiguringWifi = false;
+            });
+          }
+          return;
+        }
+      }
+      throw StateError(
+        'Setup timed out before backend enrollment and MQTT connectivity were confirmed. Check the controller and retry.',
+      );
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _pairing = false;
+        _progress = null;
+      });
+      _showMessage(
+        error.toString().replaceFirst('Bad state: ', ''),
+        error: true,
+      );
+    } finally {
+      _wifiPasswordController.clear();
+    }
+  }
+
+  void _beginWifiReconfiguration() {
+    setState(() {
+      _session = null;
+      _reconfiguringWifi = true;
+      _messageIsError = false;
+      _message =
+          'Hold the configured provisioning button on the Main Controller for five seconds, then connect this phone to its setup Wi-Fi. This keeps the existing House assignment.';
+    });
   }
 
   void _startScan() {
@@ -125,6 +236,7 @@ class _MainControllerPairingScreenState
     final session = _session;
     if (session == null || !session.expiresAt.isAfter(DateTime.now())) {
       _session = null;
+      _legacyMigrationControllerId = null;
       _showMessage('The pairing session expired. Start again.', error: true);
       return;
     }
@@ -146,6 +258,7 @@ class _MainControllerPairingScreenState
           );
       if (!mounted) return;
       _session = null;
+      _legacyMigrationControllerId = null;
       setState(() {
         _pairing = false;
         _progress = null;
@@ -179,6 +292,7 @@ class _MainControllerPairingScreenState
           .createIdentityMigrationSession(user, controllerId);
       if (!mounted) return;
       _session = session;
+      _legacyMigrationControllerId = controllerId;
       setState(() {
         _starting = false;
         _progress = null;
@@ -436,6 +550,12 @@ class _MainControllerPairingScreenState
             padding: const EdgeInsets.all(20),
             children: [
               _connectionStatus(registrySnapshot, user),
+              if (paired && !pendingUnpair && !_reconfiguringWifi)
+                OutlinedButton.icon(
+                  onPressed: _pairing ? null : _beginWifiReconfiguration,
+                  icon: const Icon(Icons.wifi_find),
+                  label: const Text('Reconfigure controller Wi-Fi'),
+                ),
               const SizedBox(height: 18),
               if (_progress != null) ...[
                 const LinearProgressIndicator(),
@@ -462,11 +582,11 @@ class _MainControllerPairingScreenState
                     child: Text(_message!),
                   ),
                 ),
-              if (_session != null && !_scanning && !_pairing)
+              if (_session != null && !_pairing)
                 Padding(
                   padding: const EdgeInsets.only(top: 8, bottom: 12),
                   child: Text(
-                    'Pairing session expires at ${TimeOfDay.fromDateTime(_session!.expiresAt).format(context)}. The token stays on this screen only.',
+                    'Authorized setup session expires at ${TimeOfDay.fromDateTime(_session!.expiresAt).format(context)}. The token stays on this screen only.',
                     textAlign: TextAlign.center,
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
@@ -474,60 +594,106 @@ class _MainControllerPairingScreenState
               FilledButton.icon(
                 onPressed:
                     (_starting ||
-                            _scanning ||
                             _pairing ||
                             _unpairing ||
                             pairingBlockedByRegistry)
                         ? null
                         : () => _startPairing(user),
                 icon:
-                    _starting || _scanning
+                    _starting
                         ? const SizedBox.square(
                           dimension: 18,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
-                        : const Icon(Icons.bluetooth_searching),
-                label: Text(_session == null ? 'Start pairing' : 'Scan again'),
+                        : const Icon(Icons.add_link),
+                label: const Text('Add Controller'),
               ),
-              if (_scanning)
-                TextButton.icon(
-                  onPressed: _finishScan,
-                  icon: const Icon(Icons.stop_circle_outlined),
-                  label: const Text('Stop scanning'),
-                ),
-              if (_devices.isNotEmpty) ...[
+              if ((_session != null || _reconfiguringWifi) &&
+                  _legacyMigrationControllerId == null) ...[
                 const SizedBox(height: 18),
-                Text(
-                  'Nearby Main Controllers',
-                  style: Theme.of(context).textTheme.titleMedium,
+                const Text(
+                  'Open your phone Wi-Fi settings and select the SmartAssist- network name printed on the controller label. Enter its unique setup password. The network has no Internet; choose “stay connected” if prompted, then return to this screen.',
                 ),
-                const SizedBox(height: 8),
-                for (final device in _devices.values)
-                  Card(
-                    child: ListTile(
-                      leading: const Icon(Icons.memory),
-                      title: Text(device.name),
-                      subtitle: Text('Signal ${device.rssi} dBm'),
-                      trailing: FilledButton.tonal(
-                        onPressed:
-                            _pairing || _session == null
-                                ? null
-                                : () => _pair(user, device),
-                        child: const Text('Connect & pair'),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _setupPasswordController,
+                  obscureText: true,
+                  autocorrect: false,
+                  decoration: const InputDecoration(
+                    labelText: 'Controller setup password',
+                  ),
+                ),
+                TextField(
+                  controller: _wifiSsidController,
+                  autocorrect: false,
+                  decoration: const InputDecoration(
+                    labelText: 'Home Wi-Fi name (SSID)',
+                  ),
+                ),
+                TextField(
+                  controller: _wifiPasswordController,
+                  obscureText: !_wifiPasswordVisible,
+                  autocorrect: false,
+                  decoration: InputDecoration(
+                    labelText: 'Home Wi-Fi password',
+                    suffixIcon: IconButton(
+                      onPressed:
+                          () => setState(
+                            () => _wifiPasswordVisible = !_wifiPasswordVisible,
+                          ),
+                      icon: Icon(
+                        _wifiPasswordVisible
+                            ? Icons.visibility_off
+                            : Icons.visibility,
                       ),
                     ),
                   ),
-              ] else if (!_scanning && _session != null)
-                const Padding(
-                  padding: EdgeInsets.all(18),
-                  child: Text(
-                    'No compatible controller found. Put the Main ESP32 in pairing mode and scan again.',
-                    textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 12),
+                FilledButton.icon(
+                  onPressed:
+                      _pairing ||
+                              _starting ||
+                              _session == null ||
+                              pairingBlockedByRegistry
+                          ? null
+                          : () => _submitSoftApProvisioning(user),
+                  icon: const Icon(Icons.wifi),
+                  label: const Text('Send Wi-Fi and enroll controller'),
+                ),
+              ],
+              if (_session != null && _legacyMigrationControllerId != null) ...[
+                const Text(
+                  'Legacy identity recovery uses the existing BLE migration protocol.',
+                ),
+                OutlinedButton.icon(
+                  onPressed: _scanning ? _finishScan : _startScan,
+                  icon: Icon(
+                    _scanning
+                        ? Icons.stop_circle_outlined
+                        : Icons.bluetooth_searching,
+                  ),
+                  label: Text(
+                    _scanning ? 'Stop scan' : 'Scan for legacy controller',
                   ),
                 ),
+                for (final device in _devices.values)
+                  ListTile(
+                    leading: const Icon(Icons.memory),
+                    title: Text(device.name),
+                    subtitle: Text('Signal ${device.rssi} dBm'),
+                    trailing: FilledButton.tonal(
+                      onPressed:
+                          _pairing || _session == null
+                              ? null
+                              : () => _pair(user, device),
+                      child: const Text('Recover identity'),
+                    ),
+                  ),
+              ],
               const SizedBox(height: 14),
               Text(
-                'Keep your phone near the controller while setup is in progress.',
+                'Remain on the controller setup Wi-Fi while configuration is sent. Home Wi-Fi credentials are cleared from the app when submission finishes.',
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.bodySmall,
               ),

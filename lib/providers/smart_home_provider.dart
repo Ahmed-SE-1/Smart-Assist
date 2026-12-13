@@ -14,6 +14,7 @@ import '../models/pir_motion_event.dart';
 import '../models/room.dart';
 import '../models/user.dart';
 import '../services/iot_simulation_service.dart';
+import '../services/main_controller_pairing_service.dart';
 import './user_provider.dart';
 import 'automation_provider.dart';
 import 'service_providers.dart';
@@ -66,7 +67,8 @@ class RoomsNotifier extends Notifier<List<Room>> {
     // ref.watch lagane se jab bhi user login/logout hoga, ye provider reload hoga
     _subscription?.cancel();
     final user = ref.watch(userProvider);
-    final uid = FirebaseAuth.instance.currentUser?.uid;
+    final uid =
+        Firebase.apps.isEmpty ? null : FirebaseAuth.instance.currentUser?.uid;
     final houseId =
         user?.isApproved == true && user?.id == uid
             ? user?.houseId?.trim()
@@ -85,39 +87,40 @@ class RoomsNotifier extends Notifier<List<Room>> {
           .doc(houseId)
           .collection('rooms');
       if (user?.role == UserRole.member) {
-        query = query.where(FieldPath.documentId, whereIn: user!.assignedRoomIds);
+        query = query.where(
+          FieldPath.documentId,
+          whereIn: user!.assignedRoomIds,
+        );
       }
-      _subscription = query
-          .snapshots()
-          .listen(
-            (snapshot) {
-              if (_activeHouseId != houseId ||
-                  _listenerGeneration != listenerGeneration) {
-                return;
-              }
-              ref.read(roomSyncErrorProvider.notifier).state = null;
-              final roomsById = {
-                for (final doc in snapshot.docs)
-                  doc.id: Room.fromMap({...doc.data(), 'id': doc.id}),
-              };
-              _confirmedRoomWrites.removeWhere(
-                (roomId, _) => roomsById.containsKey(roomId),
-              );
-              for (final entry in _confirmedRoomWrites.entries) {
-                roomsById.putIfAbsent(entry.key, () => entry.value);
-              }
-              state = roomsById.values.toList();
-              _nodeCounter = Room.highestEsp32Counter(state);
-              unawaited(_saveRooms(houseId: houseId).catchError((_) {}));
-            },
-            onError: (Object error, StackTrace stack) {
-              if (_activeHouseId == houseId &&
-                  _listenerGeneration == listenerGeneration) {
-                ref.read(roomSyncErrorProvider.notifier).state =
-                    'Rooms could not be synchronized. Check your connection and House access.';
-              }
-            },
+      _subscription = query.snapshots().listen(
+        (snapshot) {
+          if (_activeHouseId != houseId ||
+              _listenerGeneration != listenerGeneration) {
+            return;
+          }
+          ref.read(roomSyncErrorProvider.notifier).state = null;
+          final roomsById = {
+            for (final doc in snapshot.docs)
+              doc.id: Room.fromMap({...doc.data(), 'id': doc.id}),
+          };
+          _confirmedRoomWrites.removeWhere(
+            (roomId, _) => roomsById.containsKey(roomId),
           );
+          for (final entry in _confirmedRoomWrites.entries) {
+            roomsById.putIfAbsent(entry.key, () => entry.value);
+          }
+          state = roomsById.values.toList();
+          _nodeCounter = Room.highestEsp32Counter(state);
+          unawaited(_saveRooms(houseId: houseId).catchError((_) {}));
+        },
+        onError: (Object error, StackTrace stack) {
+          if (_activeHouseId == houseId &&
+              _listenerGeneration == listenerGeneration) {
+            ref.read(roomSyncErrorProvider.notifier).state =
+                'Rooms could not be synchronized. Check your connection and House access.';
+          }
+        },
+      );
     } else {
       state = [];
     }
@@ -395,7 +398,8 @@ class DevicesNotifier extends Notifier<List<Device>> {
   List<Device> build() {
     _subscription?.cancel();
     final user = ref.watch(userProvider);
-    final uid = FirebaseAuth.instance.currentUser?.uid;
+    final uid =
+        Firebase.apps.isEmpty ? null : FirebaseAuth.instance.currentUser?.uid;
     final houseId =
         user?.isApproved == true && user?.id == uid
             ? user?.houseId?.trim()
@@ -416,53 +420,55 @@ class DevicesNotifier extends Notifier<List<Device>> {
       if (user?.role == UserRole.member) {
         query = query.where('roomId', whereIn: user!.assignedRoomIds);
       }
-      _subscription = query
-          .snapshots()
-          .listen(
-            (snapshot) {
-              if (_activeHouseId != houseId ||
-                  _listenerGeneration != listenerGeneration) {
-                return;
-              }
-              ref.read(deviceSyncErrorProvider.notifier).state = null;
-              final live = {for (final d in state) d.id: d};
-              final devicesById = <String, Device>{};
-              for (final doc in snapshot.docs) {
-                final cloud = Device.fromMap({...doc.data(), 'id': doc.id});
-                final previous = live[cloud.id];
-                final cloudData = doc.data();
-                devicesById[cloud.id] = cloud.copyWith(
-                  isOn: cloudData['isOn'] is bool
+      _subscription = query.snapshots().listen(
+        (snapshot) {
+          if (_activeHouseId != houseId ||
+              _listenerGeneration != listenerGeneration) {
+            return;
+          }
+          ref.read(deviceSyncErrorProvider.notifier).state = null;
+          final live = {for (final d in state) d.id: d};
+          final devicesById = <String, Device>{};
+          for (final doc in snapshot.docs) {
+            final cloud = Device.fromMap({...doc.data(), 'id': doc.id});
+            final previous = live[cloud.id];
+            final cloudData = doc.data();
+            devicesById[cloud.id] = cloud.copyWith(
+              isOn:
+                  cloudData['isOn'] is bool
                       ? cloudData['isOn'] as bool
                       : (previous?.isOn ?? false),
-                  fanSpeed: cloudData['fanSpeed'] is int
+              fanSpeed:
+                  cloudData['fanSpeed'] is int
                       ? cloudData['fanSpeed'] as int
                       : (previous?.fanSpeed ?? 0),
-                  acTemperature: cloudData['acTemperature'] is int
+              acTemperature:
+                  cloudData['acTemperature'] is int
                       ? cloudData['acTemperature'] as int
                       : (previous?.acTemperature ?? 24),
-                  sensorValue: cloudData['sensorValue'] is num
+              sensorValue:
+                  cloudData['sensorValue'] is num
                       ? (cloudData['sensorValue'] as num).toDouble()
                       : (previous?.sensorValue ?? 0.0),
-                );
-              }
-              _confirmedDeviceWrites.removeWhere(
-                (deviceId, _) => devicesById.containsKey(deviceId),
-              );
-              for (final entry in _confirmedDeviceWrites.entries) {
-                devicesById.putIfAbsent(entry.key, () => entry.value);
-              }
-              state = devicesById.values.toList();
-              unawaited(_saveDevices(houseId: houseId).catchError((_) {}));
-            },
-            onError: (Object error, StackTrace stack) {
-              if (_activeHouseId == houseId &&
-                  _listenerGeneration == listenerGeneration) {
-                ref.read(deviceSyncErrorProvider.notifier).state =
-                    'Devices could not be synchronized. Check your connection and House access.';
-              }
-            },
+            );
+          }
+          _confirmedDeviceWrites.removeWhere(
+            (deviceId, _) => devicesById.containsKey(deviceId),
           );
+          for (final entry in _confirmedDeviceWrites.entries) {
+            devicesById.putIfAbsent(entry.key, () => entry.value);
+          }
+          state = devicesById.values.toList();
+          unawaited(_saveDevices(houseId: houseId).catchError((_) {}));
+        },
+        onError: (Object error, StackTrace stack) {
+          if (_activeHouseId == houseId &&
+              _listenerGeneration == listenerGeneration) {
+            ref.read(deviceSyncErrorProvider.notifier).state =
+                'Devices could not be synchronized. Check your connection and House access.';
+          }
+        },
+      );
     } else {
       state = [];
     }
@@ -528,7 +534,8 @@ class DevicesNotifier extends Notifier<List<Device>> {
 
     final user = ref.read(userProvider);
     final houseId = user?.houseId?.trim();
-    final uid = FirebaseAuth.instance.currentUser?.uid;
+    final uid =
+        Firebase.apps.isEmpty ? null : FirebaseAuth.instance.currentUser?.uid;
     if (houseId == null ||
         houseId.isEmpty ||
         user?.isApproved != true ||
@@ -726,7 +733,8 @@ class DevicesNotifier extends Notifier<List<Device>> {
         'House owner approval is required before controlling devices.',
       );
     }
-    if (user.role == UserRole.member && !user.assignedRoomIds.contains(device.roomId)) {
+    if (user.role == UserRole.member &&
+        !user.assignedRoomIds.contains(device.roomId)) {
       return _failed(
         device,
         action,
@@ -736,8 +744,9 @@ class DevicesNotifier extends Notifier<List<Device>> {
     }
     final isOnOff = action == 'ON' || action == 'OFF';
     final isRelay = Device.isRelayType(device.type);
+    final houseId = user.houseId?.trim() ?? '';
 
-    if (config.enabled && isOnOff && isRelay) {
+    if (isOnOff && isRelay && (houseId.isNotEmpty || config.enabled)) {
       final room = _roomFor(device);
       final nodeId = room?.mqttNodeId?.trim();
       final hasExplicitNode = nodeId != null && nodeId.isNotEmpty;
@@ -766,12 +775,71 @@ class DevicesNotifier extends Notifier<List<Device>> {
             'This ${device.type.name} does not have a valid relay channel.',
           );
         }
-        return mqtt.publishDeviceCommand(
-          houseId: ref.read(userProvider)?.houseId?.trim() ?? '',
-          mqttDeviceId: nodeId,
+        if (houseId.isEmpty) {
+          return _failed(
+            device,
+            action,
+            method,
+            'A House assignment is required.',
+          );
+        }
+        final pairing = ref.read(controllerPairingServiceProvider);
+        String? controllerId;
+        try {
+          controllerId = await pairing.pairedControllerId(houseId);
+        } catch (_) {
+          if (!config.enabled) {
+            return _failed(
+              device,
+              action,
+              method,
+              'The paired controller could not be located. Check the network and retry.',
+            );
+          }
+        }
+        if (controllerId == null) {
+          if (config.enabled) {
+            return mqtt.publishDeviceCommand(
+              houseId: houseId,
+              mqttDeviceId: nodeId,
+              channel: device.channel!,
+              state: action,
+              commandId: _uuid.v4(),
+            );
+          }
+          return _failed(
+            device,
+            action,
+            method,
+            'No paired Main Controller is registered for this House.',
+          );
+        }
+        final command = DeviceCommand(
+          commandId: _uuid.v4(),
+          houseId: houseId,
+          controllerId: controllerId,
+          roomId: device.roomId,
+          nodeId: nodeId,
+          deviceId: device.id,
           channel: device.channel!,
           state: action,
         );
+        final result = await pairing.sendRemoteDeviceCommand(user, command);
+        // Only an unconfigured Worker means no request was dispatched. Never
+        // retry over MQTT after an ambiguous network or broker result.
+        if (!result.success &&
+            result.message ==
+                'Controller service is not configured for this app build.' &&
+            config.enabled) {
+          return mqtt.publishDeviceCommand(
+            houseId: houseId,
+            mqttDeviceId: nodeId,
+            channel: device.channel!,
+            state: action,
+            commandId: command.commandId,
+          );
+        }
+        return result;
       }
 
       final legacyMatch =
@@ -881,7 +949,7 @@ class DevicesNotifier extends Notifier<List<Device>> {
     lastCommandMessage = result.message;
 
     if (result.success) {
-      if (result.method == 'mqtt') {
+      if (result.method == 'mqtt' || result.method == 'worker_pending') {
         // MQTT publish has no relay acknowledgement. Keep confirmed state
         // untouched and show the requested value as pending in the UI.
         state =
@@ -935,7 +1003,10 @@ class DevicesNotifier extends Notifier<List<Device>> {
             return d;
           }).toList();
       _saveDevices();
-      _syncDeviceStateToFirestore(device.id, {'fanSpeed': speed, 'isOn': speed > 0});
+      _syncDeviceStateToFirestore(device.id, {
+        'fanSpeed': speed,
+        'isOn': speed > 0,
+      });
 
       ref
           .read(activityLogProvider.notifier)
@@ -1058,20 +1129,17 @@ class DevicesNotifier extends Notifier<List<Device>> {
       );
     }
     // For members, only turn off devices in assigned rooms
-    final devices = state.where((d) {
-      if (d.type == DeviceType.sensor) return false;
-      if (user.role == UserRole.member) {
-        return user.assignedRoomIds.contains(d.roomId);
-      }
-      return true;
-    }).toList();
+    final devices =
+        state.where((d) {
+          if (d.type == DeviceType.sensor) return false;
+          if (user.role == UserRole.member) {
+            return user.assignedRoomIds.contains(d.roomId);
+          }
+          return true;
+        }).toList();
     final mqttConfig = ref.read(mqttConfigProvider);
     if (mqttConfig.enabled) {
-      return _turnOffAllWithMqtt(
-        devices,
-        user.houseId?.trim() ?? '',
-        method,
-      );
+      return _turnOffAllWithMqtt(devices, user.houseId?.trim() ?? '', method);
     }
     var alreadyOff = 0;
     var turnedOff = 0;
@@ -1242,7 +1310,9 @@ final visibleDevicesProvider = Provider<List<Device>>((ref) {
   final allDevices = ref.watch(devicesProvider);
   if (user == null || !user.isApproved) return [];
   if (user.role == UserRole.owner) return allDevices;
-  return allDevices.where((d) => user.assignedRoomIds.contains(d.roomId)).toList();
+  return allDevices
+      .where((d) => user.assignedRoomIds.contains(d.roomId))
+      .toList();
 });
 
 final devicesByRoomProvider = Provider.family<List<Device>, String>((
@@ -1303,13 +1373,11 @@ final activeDeviceCountProvider = Provider<int>((ref) {
   final user = ref.watch(userProvider);
   final devices = ref.watch(devicesProvider);
   if (user == null || !user.isApproved) return 0;
-  return devices
-      .where((d) {
-        if (!d.isOn || d.type == DeviceType.sensor) return false;
-        if (user.role == UserRole.owner) return true;
-        return user.assignedRoomIds.contains(d.roomId);
-      })
-      .length;
+  return devices.where((d) {
+    if (!d.isOn || d.type == DeviceType.sensor) return false;
+    if (user.role == UserRole.owner) return true;
+    return user.assignedRoomIds.contains(d.roomId);
+  }).length;
 });
 
 final temperatureProvider = Provider<double>((ref) {
@@ -1321,7 +1389,8 @@ final temperatureProvider = Provider<double>((ref) {
       (d) =>
           d.type == DeviceType.sensor &&
           d.sensorType == 'temperature' &&
-          (user.role == UserRole.owner || user.assignedRoomIds.contains(d.roomId)),
+          (user.role == UserRole.owner ||
+              user.assignedRoomIds.contains(d.roomId)),
     );
     return sensor.sensorValue;
   } catch (_) {

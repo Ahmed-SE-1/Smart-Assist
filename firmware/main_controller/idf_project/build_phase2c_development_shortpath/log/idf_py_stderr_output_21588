@@ -1,0 +1,130 @@
+Compiler supported targets: xtensa-esp32-elf
+
+ESP Insights Project commit: 766a31f-dirty
+ESP RainMaker Project commit: 766a31f-dirty
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/bootloader_support/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development_shortpath/esp-idf/bootloader_support/CMakeFiles/__idf_bootloader_support.dir/./
+
+  has 196 characters.  The maximum full path to an object file is 250
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    bootloader_flash/src/bootloader_flash_config_esp32.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in managed_components/espressif__network_provisioning/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development_shortpath/esp-idf/espressif__network_provisioning/CMakeFiles/__idf_espressif__network_provisioning.dir/./
+
+  has 222 characters.  The maximum full path to an object file is 250
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    proto-c/network_ctrl.pb-c.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in managed_components/espressif__esp-modbus/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development_shortpath/esp-idf/espressif__esp-modbus/CMakeFiles/__idf_espressif__esp-modbus.dir/./
+
+  has 202 characters.  The maximum full path to an object file is 250
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    03e58f79473f31d2da02f162c140b1aa/mbc_serial_master.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in managed_components/espressif__libsodium/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development_shortpath/esp-idf/espressif__libsodium/CMakeFiles/__idf_espressif__libsodium.dir/./
+
+  has 200 characters.  The maximum full path to an object file is 250
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    cf96d7f75eb61ee752303567e3435096/kem_mlkem768.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in managed_components/espressif__esp-dsp/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development_shortpath/esp-idf/espressif__esp-dsp/CMakeFiles/__idf_espressif__esp-dsp.dir/./
+
+  has 196 characters.  The maximum full path to an object file is 250
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    modules/matrix/mul/float/dspm_mult_3x3x3_f32_ae32.S.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in managed_components/espressif__esp_diagnostics/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development_shortpath/esp-idf/espressif__esp_diagnostics/CMakeFiles/__idf_espressif__esp_diagnostics.dir/./
+
+  has 212 characters.  The maximum full path to an object file is 250
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    src/esp_diagnostics_network_variables.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in managed_components/espressif__esp_secure_cert_mgr/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development_shortpath/esp-idf/espressif__esp_secure_cert_mgr/CMakeFiles/__idf_espressif__esp_secure_cert_mgr.dir/./
+
+  has 220 characters.  The maximum full path to an object file is 250
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    srcs/esp_secure_cert_tlv_read.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in managed_components/espressif__esp_rainmaker/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development_shortpath/esp-idf/espressif__esp_rainmaker/CMakeFiles/__idf_espressif__esp_rainmaker.dir/./
+
+  has 208 characters.  The maximum full path to an object file is 250
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    src/core/esp_rmaker_user_mapping.pb-c.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in managed_components/espressif__arduino-esp32/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development_shortpath/esp-idf/espressif__arduino-esp32/CMakeFiles/__idf_espressif__arduino-esp32.dir/./
+
+  has 208 characters.  The maximum full path to an object file is 250
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    libraries/USB/src/USBHIDConsumerControl.cpp.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+

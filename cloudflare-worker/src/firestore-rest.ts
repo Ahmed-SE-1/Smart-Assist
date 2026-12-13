@@ -54,6 +54,20 @@ export class FirestoreRestStore implements PairingStore {
     return decodeFields(((await firestoreJson(response)) as Value).fields as Record<string, Value>);
   }
 
+  async getPath(documentPath: string): Promise<Value | undefined> {
+    const segments = documentPath.split("/");
+    if (segments.length < 2 || segments.length % 2 !== 0 ||
+      segments.some((segment, index) => !/^[A-Za-z0-9_-]{1,150}$/.test(segment) ||
+        (index % 2 === 0 && segment.includes("%")))) {
+      throw new ApiError("invalid-argument", "Invalid Firestore document path.");
+    }
+    const encoded = segments.map((segment, index) => index % 2 === 0 ? segment : encodeURIComponent(segment)).join("/");
+    const response = await this.request(`${this.root}/${encoded}`);
+    if (response.status === 404) return undefined;
+    if (!response.ok) throw await firestoreError(response);
+    return decodeFields(((await firestoreJson(response)) as Value).fields as Record<string, Value>);
+  }
+
   async query(collection: string, structuredQuery: Record<string, unknown>): Promise<Array<{ id: string; data: Value }>> {
     const response = await this.request(`${this.root}:runQuery`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ structuredQuery: { ...structuredQuery, from: [{ collectionId: collection }] } }) });
     if (!response.ok) throw await firestoreError(response);

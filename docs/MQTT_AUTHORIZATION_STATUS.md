@@ -1,8 +1,10 @@
 # MQTT authorization status
 
-Phase 2.1 reviewed the Flutter repository only. No broker configuration or Main
-ESP32 firmware source is present in this repository, so the deployed broker
-ACLs and firmware credentials cannot be established here.
+The initial Phase 2.1 review covered only Flutter. The repository now includes
+Main Controller firmware and Worker code for issuing per-controller EMQX
+credentials and House-scoped ACL rules. The live broker configuration and
+authorization chain have not been accessed or verified, so deployed enforcement
+remains unconfirmed.
 
 ## Flutter credentials and topics
 
@@ -20,10 +22,14 @@ House-scoped topic is not itself a broker authorization boundary.
 
 ## Main ESP32 and broker status
 
-There are no Main ESP32 firmware files or EMQX/broker ACL configuration in the
-Flutter project. Therefore the firmware username/password, actual topic
-permissions, and whether the broker enforces House-scoped ACLs are unknown and
-unverified. Do not treat MQTT authorization as fixed based on this change.
+The firmware obtains a per-controller MQTT identity from the Worker after
+authenticated House enrollment. The Worker uses the EMQX Dedicated v5
+management API to create or update that user, replace its username rules with
+the controller's House topics and a deny-all tail, and delete the user and ACL
+on unpair. API failures fail closed and failed revocation is retried by Cron.
+These controls require the target EMQX password authenticator and built-in
+authorization source to be configured correctly. No active deployment has been
+checked, and topic permissions must be verified against the actual broker.
 
 ## Pending member access and required enforcement
 
@@ -33,13 +39,13 @@ Flutter device provider. This is a client-side guard. Anyone holding the shared
 broker credentials can bypass the app, so the broker must deny device command
 publishes independently.
 
-Before production provisioning, configure a trusted backend to authenticate
-Firebase identity and current House approval, then issue short-lived,
-revocable MQTT credentials or tokens scoped to that user's House and required
-topics. Broker ACLs should restrict command publishing and event subscription
-to the approved House and required node paths, and revoke access when approval
-is removed. Do not provide MQTT administrative credentials to the app. App
-Check can be defense in depth but cannot replace this broker-side authorization.
+Before production provisioning, configure the Worker secrets, restricted
+Deployment API key, password authenticator, and built-in authorization ordering
+described in `SOFTAP_PROVISIONING.md`. Ensure no earlier authorization source
+can allow access before the per-user deny rule is evaluated. The EMQX management
+credentials and HMAC derivation seed stay in Worker secrets; they are never
+provided to Flutter or ESP32. App Check can be defense in depth but cannot
+replace broker-side authorization.
 
 Join-code attempts also need server-side rate limits and abuse monitoring.
 Reliable enforcement requires an operational rate-limiting store or gateway;

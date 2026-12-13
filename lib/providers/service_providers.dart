@@ -6,6 +6,7 @@ import '../services/nlp_api_service.dart';
 import '../services/registration_service.dart';
 import '../services/main_controller_pairing_service.dart';
 import '../services/main_controller_worker_client.dart';
+import '../services/softap_provisioning_service.dart';
 
 final mqttConfigProvider = Provider<MqttConfig>((ref) => const MqttConfig());
 
@@ -31,6 +32,14 @@ final controllerPairingServiceProvider = Provider<ControllerPairingService>((
     ble: FlutterReactiveMainControllerBleAdapter(),
     registry: FirestoreControllerRegistryReader(),
   );
+});
+
+final softApProvisioningServiceProvider = Provider<SoftApProvisioningService>((
+  ref,
+) {
+  final service = SoftApProvisioningService();
+  ref.onDispose(service.close);
+  return service;
 });
 
 /// The bilingual (English + Urdu) intent classifier backend.

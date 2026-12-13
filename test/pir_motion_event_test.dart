@@ -42,6 +42,7 @@ class _Mqtt extends MqttService {
     required String mqttDeviceId,
     required int channel,
     required String state,
+    String? commandId,
   }) async {
     published.add('$mqttDeviceId:$channel:$state');
     return CommandResult(

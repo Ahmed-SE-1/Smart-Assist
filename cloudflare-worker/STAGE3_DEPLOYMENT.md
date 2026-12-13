@@ -57,10 +57,10 @@ Do not add `--env production` for the existing development deployment. `secret l
 
 ## Main ESP32 configuration
 
-1. Provision Wi-Fi using the approved ESP32 SDK Wi-Fi provisioning path. Firmware calls `WiFi.begin()` to use the SDK's saved configuration; this change does not implement a new BLE Wi-Fi provisioning flow.
+1. First-time Wi-Fi provisioning uses the WPA2-protected Main Controller SoftAP. The owner enters the per-device setup password, completes the one-use HMAC challenge, and submits home Wi-Fi credentials from the app. The phone joins the controller AP through OS Wi-Fi settings and may need to accept the no-Internet prompt. See `docs/SOFTAP_PROVISIONING.md` for factory enrollment and platform limits.
 2. Enter the verified URL at `idf.py menuconfig → SmartAssist security → SmartAssist Worker HTTPS base URL`. Keep HTTPS certificate verification enabled and validate the actual Worker certificate chain on target hardware.
-3. Production pairing credentials remain gated by protected NVS. Development Mode keeps refresh/recovery credentials in RAM only. Do not enable Flash Encryption/Secure Boot or modify eFuses.
-4. MQTT credentials are no longer compiled into the sketch. Production reads `mqtt_user` and `mqtt_pass` from protected NVS, but this repository has no per-device credential provisioning/issuance implementation yet. A fresh device without those values will not connect to MQTT, so relay and event flows remain unavailable. Do not insert arbitrary NVS values or reuse the former shared identity.
+3. Production pairing credentials remain gated by encrypted NVS. The checked-in `sdkconfig` still selects Development Mode, and ESP-IDF NVS encryption depends on the target's flash-encryption configuration. A production device image and any eFuse changes require a reviewed, board-specific security procedure; no eFuses were modified here.
+4. MQTT credentials are no longer compiled into the sketch. After cloud claim, the Main Controller obtains its House-scoped per-device MQTT credentials from the Worker and stores them in protected NVS. The Worker uses the EMQX management API; configure and verify its separate secrets and ACL authorizer before expecting MQTT to connect. Do not insert arbitrary NVS values or reuse the former shared identity.
 5. After an ESP-IDF build succeeds, use a dedicated staging controller and broker. No hardware was flashed or changed by this work.
 
 ## Credential rotation and cutover

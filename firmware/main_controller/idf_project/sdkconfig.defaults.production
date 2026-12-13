@@ -1,0 +1,11 @@
+# Production storage profile for classic ESP32, subject to board/revision review.
+# This config enables Flash Encryption; flashing/first boot can irreversibly
+# program eFuses. Never flash without approved key custody and manufacturing.
+CONFIG_IDF_TARGET="esp32"
+CONFIG_SMARTASSIST_DEVELOPMENT_MODE=n
+CONFIG_SMARTASSIST_REQUIRE_ENCRYPTED_STORAGE=y
+CONFIG_SECURE_FLASH_ENC_ENABLED=y
+CONFIG_SECURE_FLASH_ENCRYPTION_MODE_RELEASE=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.production.csv"
+CONFIG_PARTITION_TABLE_OFFSET=0x10000

@@ -1,0 +1,1348 @@
+Compiler supported targets: xtensa-esp32-elf
+
+ESP Insights Project commit: 766a31f-dirty
+ESP RainMaker Project commit: 766a31f-dirty
+CMake Warning in CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/CMakeFiles/smartassist_main_controller.elf.dir/./
+
+  has 166 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    project_elf_src_esp32.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/xtensa/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/xtensa/CMakeFiles/__idf_xtensa.dir/./
+
+  has 162 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    xt_trax.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/esp_ringbuf/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/esp_ringbuf/CMakeFiles/__idf_esp_ringbuf.dir/./
+
+  has 172 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    ringbuf.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/efuse/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/efuse/CMakeFiles/__idf_efuse.dir/./
+
+  has 160 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    esp32/esp_efuse_table.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/driver/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/driver/CMakeFiles/__idf_driver.dir/./
+
+  has 162 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    mcpwm/mcpwm_com.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/esp_pm/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/esp_pm/CMakeFiles/__idf_esp_pm.dir/./
+
+  has 162 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    pm_impl.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/mbedtls/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/mbedtls/CMakeFiles/__idf_mbedtls.dir/./
+
+  has 164 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    __/__/x509_crt_bundle.S.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/mbedtls/mbedtls/3rdparty/everest/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/mbedtls/mbedtls/3rdparty/everest/CMakeFiles/everest.dir/./
+
+  has 183 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    library/everest.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/mbedtls/mbedtls/3rdparty/p256-m/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/mbedtls/mbedtls/3rdparty/p256-m/CMakeFiles/p256m.dir/./
+
+  has 180 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    p256-m/p256-m.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/mbedtls/mbedtls/library/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/mbedtls/mbedtls/library/CMakeFiles/mbedcrypto.dir/./
+
+  has 177 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    psa_crypto_client.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/mbedtls/mbedtls/library/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/mbedtls/mbedtls/library/CMakeFiles/mbedx509.dir/./
+
+  has 175 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    x509write_csr.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/mbedtls/mbedtls/library/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/mbedtls/mbedtls/library/CMakeFiles/mbedtls.dir/./
+
+  has 174 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    ssl_ciphersuites.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/esp_app_format/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/esp_app_format/CMakeFiles/__idf_esp_app_format.dir/./
+
+  has 178 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    esp_app_desc.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/bootloader_support/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/bootloader_support/CMakeFiles/__idf_bootloader_support.dir/./
+
+  has 186 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    src/bootloader_mem.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/esp_partition/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/esp_partition/CMakeFiles/__idf_esp_partition.dir/./
+
+  has 176 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    partition.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/app_update/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/app_update/CMakeFiles/__idf_app_update.dir/./
+
+  has 170 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    esp_ota_ops.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/esp_mm/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/esp_mm/CMakeFiles/__idf_esp_mm.dir/./
+
+  has 162 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    port/esp32/ext_mem_layout.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/spi_flash/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/spi_flash/CMakeFiles/__idf_spi_flash.dir/./
+
+  has 168 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    spi_flash_chip_boya.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/pthread/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/pthread/CMakeFiles/__idf_pthread.dir/./
+
+  has 164 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    pthread_local_storage.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/esp_system/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/esp_system/CMakeFiles/__idf_esp_system.dir/./
+
+  has 170 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    freertos_hooks.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/esp_rom/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/esp_rom/CMakeFiles/__idf_esp_rom.dir/./
+
+  has 164 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    patches/esp_rom_uart.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/hal/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/hal/CMakeFiles/__idf_hal.dir/./
+
+  has 156 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    esp32/gpio_hal_workaround.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/log/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/log/CMakeFiles/__idf_log.dir/./
+
+  has 156 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    log.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/heap/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/heap/CMakeFiles/__idf_heap.dir/./
+
+  has 158 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    heap_caps_init.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/soc/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/soc/CMakeFiles/__idf_soc.dir/./
+
+  has 156 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    esp32/i2s_periph.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/esp_hw_support/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/esp_hw_support/CMakeFiles/__idf_esp_hw_support.dir/./
+
+  has 178 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    esp_memory_utils.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/freertos/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/freertos/CMakeFiles/__idf_freertos.dir/./
+
+  has 166 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    esp_additions/idf_additions.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/newlib/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/newlib/CMakeFiles/__idf_newlib.dir/./
+
+  has 162 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    time.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/cxx/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/cxx/CMakeFiles/__idf_cxx.dir/./
+
+  has 156 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    cxx_guards.cpp.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/esp_common/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/esp_common/CMakeFiles/__idf_esp_common.dir/./
+
+  has 170 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    src/esp_err_to_name.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/esp_timer/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/esp_timer/CMakeFiles/__idf_esp_timer.dir/./
+
+  has 168 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    src/ets_timer_legacy.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/app_trace/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/app_trace/CMakeFiles/__idf_app_trace.dir/./
+
+  has 168 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    app_trace.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/esp_event/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/esp_event/CMakeFiles/__idf_esp_event.dir/./
+
+  has 168 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    default_event_loop.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/nvs_flash/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/nvs_flash/CMakeFiles/__idf_nvs_flash.dir/./
+
+  has 168 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    src/nvs_storage.cpp.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/esp_phy/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/esp_phy/CMakeFiles/__idf_esp_phy.dir/./
+
+  has 164 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    src/btbb_init.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/vfs/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/vfs/CMakeFiles/__idf_vfs.dir/./
+
+  has 156 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    vfs_console.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/lwip/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/lwip/CMakeFiles/__idf_lwip.dir/./
+
+  has 158 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    lwip/src/api/err.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/esp_netif/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/esp_netif/CMakeFiles/__idf_esp_netif.dir/./
+
+  has 168 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    esp_netif_handlers.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/wpa_supplicant/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/wpa_supplicant/CMakeFiles/__idf_wpa_supplicant.dir/./
+
+  has 178 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    port/os_xtensa.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/esp_coex/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/esp_coex/CMakeFiles/__idf_esp_coex.dir/./
+
+  has 166 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    src/coexist.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/esp_wifi/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/esp_wifi/CMakeFiles/__idf_esp_wifi.dir/./
+
+  has 166 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    src/wifi_default.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/bt/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/bt/CMakeFiles/__idf_bt.dir/./
+
+  has 154 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    host/bluedroid/bta/hh/bta_hh_cfg.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/unity/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/unity/CMakeFiles/__idf_unity.dir/./
+
+  has 160 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    unity_runner.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/cmock/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/cmock/CMakeFiles/__idf_cmock.dir/./
+
+  has 160 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    CMock/src/cmock.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/console/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/console/CMakeFiles/__idf_console.dir/./
+
+  has 164 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    commands.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/http_parser/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/http_parser/CMakeFiles/__idf_http_parser.dir/./
+
+  has 172 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    http_parser.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/esp-tls/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/esp-tls/CMakeFiles/__idf_esp-tls.dir/./
+
+  has 164 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    esp_tls_error_capture.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/esp_adc/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/esp_adc/CMakeFiles/__idf_esp_adc.dir/./
+
+  has 164 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    deprecated/esp_adc_cal_common_legacy.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/esp_eth/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/esp_eth/CMakeFiles/__idf_esp_eth.dir/./
+
+  has 164 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    src/esp_eth_phy_lan87xx.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/esp_gdbstub/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/esp_gdbstub/CMakeFiles/__idf_esp_gdbstub.dir/./
+
+  has 172 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    src/port/xtensa/gdbstub-entry.S.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/esp_hid/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/esp_hid/CMakeFiles/__idf_esp_hid.dir/./
+
+  has 164 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    src/esp_hidd.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/tcp_transport/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/tcp_transport/CMakeFiles/__idf_tcp_transport.dir/./
+
+  has 176 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    transport_socks_proxy.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/esp_http_client/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/esp_http_client/CMakeFiles/__idf_esp_http_client.dir/./
+
+  has 180 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    lib/http_utils.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/esp_http_server/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/esp_http_server/CMakeFiles/__idf_esp_http_server.dir/./
+
+  has 180 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    src/httpd_parse.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/esp_https_ota/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/esp_https_ota/CMakeFiles/__idf_esp_https_ota.dir/./
+
+  has 176 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    src/esp_https_ota.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/esp_lcd/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/esp_lcd/CMakeFiles/__idf_esp_lcd.dir/./
+
+  has 164 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    src/esp_lcd_panel_io_i2s.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/protobuf-c/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/protobuf-c/CMakeFiles/__idf_protobuf-c.dir/./
+
+  has 170 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    protobuf-c/protobuf-c/protobuf-c.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/protocomm/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/protocomm/CMakeFiles/__idf_protocomm.dir/./
+
+  has 168 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    src/transports/protocomm_ble.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/esp_local_ctrl/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/esp_local_ctrl/CMakeFiles/__idf_esp_local_ctrl.dir/./
+
+  has 178 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    src/esp_local_ctrl.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/espcoredump/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/espcoredump/CMakeFiles/__idf_espcoredump.dir/./
+
+  has 172 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    src/core_dump_flash.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/wear_levelling/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/wear_levelling/CMakeFiles/__idf_wear_levelling.dir/./
+
+  has 178 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    SPI_Flash.cpp.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/sdmmc/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/sdmmc/CMakeFiles/__idf_sdmmc.dir/./
+
+  has 160 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    sdmmc_sd.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/fatfs/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/fatfs/CMakeFiles/__idf_fatfs.dir/./
+
+  has 160 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    src/ffunicode.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/json/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/json/CMakeFiles/__idf_json.dir/./
+
+  has 158 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    cJSON/cJSON_Utils.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/mqtt/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/mqtt/CMakeFiles/__idf_mqtt.dir/./
+
+  has 158 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    esp-mqtt/lib/platform_esp32_idf.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/perfmon/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/perfmon/CMakeFiles/__idf_perfmon.dir/./
+
+  has 164 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    xtensa_perfmon_apis.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/spiffs/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/spiffs/CMakeFiles/__idf_spiffs.dir/./
+
+  has 162 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    spiffs/src/spiffs_check.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in C:/Users/LAPTOPS LOUNGE/esp/esp-idf-v5.1.4/components/wifi_provisioning/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/wifi_provisioning/CMakeFiles/__idf_wifi_provisioning.dir/./
+
+  has 184 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    proto-c/wifi_config.pb-c.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in managed_components/espressif__network_provisioning/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/espressif__network_provisioning/CMakeFiles/__idf_espressif__network_provisioning.dir/./
+
+  has 212 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    proto-c/network_ctrl.pb-c.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in managed_components/chmorgan__esp-libhelix-mp3/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/chmorgan__esp-libhelix-mp3/CMakeFiles/__idf_chmorgan__esp-libhelix-mp3.dir/./
+
+  has 202 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    libhelix-mp3/real/trigtabs.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in managed_components/espressif__esp-modbus/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/espressif__esp-modbus/CMakeFiles/__idf_espressif__esp-modbus.dir/./
+
+  has 192 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    freemodbus/port/porttimer.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in managed_components/espressif__libsodium/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/espressif__libsodium/CMakeFiles/__idf_espressif__libsodium.dir/./
+
+  has 190 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    libsodium/src/libsodium/crypto_aead/chacha20poly1305/aead_chacha20poly1305.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in managed_components/espressif__mdns/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/espressif__mdns/CMakeFiles/__idf_espressif__mdns.dir/./
+
+  has 180 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    mdns_browser.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in managed_components/joltwallet__littlefs/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/joltwallet__littlefs/CMakeFiles/__idf_joltwallet__littlefs.dir/./
+
+  has 190 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    src/littlefs/lfs.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in managed_components/espressif__esp-dsp/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/espressif__esp-dsp/CMakeFiles/__idf_espressif__esp-dsp.dir/./
+
+  has 186 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    modules/windows/nuttall/float/dsps_wind_nuttall_f32.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in managed_components/espressif__rmaker_cmd_resp/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/espressif__rmaker_cmd_resp/CMakeFiles/__idf_espressif__rmaker_cmd_resp.dir/./
+
+  has 202 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    src/cmd_resp.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in managed_components/espressif__rmaker_common_events/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/espressif__rmaker_common_events/CMakeFiles/__idf_espressif__rmaker_common_events.dir/./
+
+  has 212 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    src/common_events.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in managed_components/espressif__rmaker_system_ctrl/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/espressif__rmaker_system_ctrl/CMakeFiles/__idf_espressif__rmaker_system_ctrl.dir/./
+
+  has 208 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    src/system_ctrl.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in managed_components/espressif__rmaker_time_sync/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/espressif__rmaker_time_sync/CMakeFiles/__idf_espressif__rmaker_time_sync.dir/./
+
+  has 204 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    src/time_sync.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in managed_components/espressif__rmaker_console/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/espressif__rmaker_console/CMakeFiles/__idf_espressif__rmaker_console.dir/./
+
+  has 200 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    src/rmaker_console.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in managed_components/espressif__rmaker_work_queue/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/espressif__rmaker_work_queue/CMakeFiles/__idf_espressif__rmaker_work_queue.dir/./
+
+  has 206 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    src/work_queue.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in managed_components/espressif__rmaker_common/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/espressif__rmaker_common/CMakeFiles/__idf_espressif__rmaker_common.dir/./
+
+  has 198 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    src/factory.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in managed_components/espressif__esp_diagnostics/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/espressif__esp_diagnostics/CMakeFiles/__idf_espressif__esp_diagnostics.dir/./
+
+  has 202 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    src/esp_diagnostics_log_hook.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in managed_components/espressif__cbor/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/espressif__cbor/CMakeFiles/__idf_espressif__cbor.dir/./
+
+  has 180 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    tinycbor/src/cborerrorstrings.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in managed_components/espressif__esp_diag_data_store/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/espressif__esp_diag_data_store/CMakeFiles/__idf_espressif__esp_diag_data_store.dir/./
+
+  has 210 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    src/esp_diag_data_store.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in managed_components/espressif__esp_insights/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/espressif__esp_insights/CMakeFiles/__idf_espressif__esp_insights.dir/./
+
+  has 196 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    src/esp_insights_cbor_decoder.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in managed_components/espressif__esp_modem/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/espressif__esp_modem/CMakeFiles/__idf_espressif__esp_modem.dir/./
+
+  has 190 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    src/esp_modem_command_library.cpp.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in managed_components/espressif__json_parser/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/espressif__json_parser/CMakeFiles/__idf_espressif__json_parser.dir/./
+
+  has 194 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    src/json_parser.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in managed_components/espressif__json_generator/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/espressif__json_generator/CMakeFiles/__idf_espressif__json_generator.dir/./
+
+  has 200 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    src/json_generator.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in managed_components/espressif__esp_daylight/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/espressif__esp_daylight/CMakeFiles/__idf_espressif__esp_daylight.dir/./
+
+  has 196 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    src/esp_daylight.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in managed_components/espressif__esp_schedule/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/espressif__esp_schedule/CMakeFiles/__idf_espressif__esp_schedule.dir/./
+
+  has 196 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    src/esp_schedule_nvs.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in managed_components/espressif__esp_secure_cert_mgr/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/espressif__esp_secure_cert_mgr/CMakeFiles/__idf_espressif__esp_secure_cert_mgr.dir/./
+
+  has 210 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    srcs/esp_secure_cert_tlv_read.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in managed_components/espressif__esp_rainmaker/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/espressif__esp_rainmaker/CMakeFiles/__idf_espressif__esp_rainmaker.dir/./
+
+  has 198 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    src/core/esp_rmaker_node.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in managed_components/espressif__qrcode/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/espressif__qrcode/CMakeFiles/__idf_espressif__qrcode.dir/./
+
+  has 184 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    esp_qrcode_main.c.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in managed_components/espressif__arduino-esp32/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/espressif__arduino-esp32/CMakeFiles/__idf_espressif__arduino-esp32.dir/./
+
+  has 198 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    cores/esp32/chip-debug-report.cpp.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+
+CMake Warning in main/CMakeLists.txt:
+  The object file directory
+
+    D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2c_development/esp-idf/main/CMakeFiles/__idf_main.dir/./
+
+  has 158 characters.  The maximum full path to an object file is 128
+  characters (see CMAKE_OBJECT_PATH_MAX).  Object file
+
+    main.cpp.obj
+
+  cannot be safely placed under this directory.  The build may not work
+  correctly.
+
+

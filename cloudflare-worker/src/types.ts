@@ -8,6 +8,11 @@ export interface Env {
   EMQX_API_URL?: string;
   EMQX_API_KEY?: string;
   EMQX_API_SECRET?: string;
+  EMQX_MQTT_API_URL?: string;
+  EMQX_MQTT_API_KEY?: string;
+  EMQX_MQTT_API_SECRET?: string;
+  EMQX_MQTT_CREDENTIAL_SEED?: string;
+  LOCAL_CONTROL_CREDENTIAL_SEED?: string;
 }
 
 export interface PairingSnapshot { readonly exists: boolean; data(): Record<string, unknown> | undefined; }

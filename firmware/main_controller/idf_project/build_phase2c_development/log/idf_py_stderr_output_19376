@@ -1,0 +1,1 @@
+ninja: error: mkdir(esp-idf/mbedtls/mbedtls/library/CMakeFiles/mbedcrypto.dir/C_/Users/LAPTOPS_LOUNGE/esp/esp-idf-v5.1.4/components/mbedtls/port/sha/parallel_engine): No such file or directory

@@ -184,6 +184,7 @@ class MqttService {
     required String mqttDeviceId,
     required int channel,
     required String state,
+    String? commandId,
   }) async {
     if (houseId.trim().isEmpty) {
       return _result(false, 'MQTT house ID is required.');
@@ -210,7 +211,7 @@ class MqttService {
     }
 
     final topic = commandTopic(houseId, nodeId);
-    final cmdId = _uuid.v4();
+    final cmdId = commandId ?? _uuid.v4();
     final payload = jsonEncode(
       commandPayload(cmdId: cmdId, channel: channel, state: state),
     );

@@ -1,0 +1,25 @@
+Cloning into 'pubsubclient-src'...
+fatal: unable to access 'https://github.com/knolleary/pubsubclient.git/': Failed to connect to github.com port 443 after 53 ms: Could not connect to server
+Cloning into 'pubsubclient-src'...
+fatal: unable to access 'https://github.com/knolleary/pubsubclient.git/': Failed to connect to github.com port 443 after 24 ms: Could not connect to server
+Cloning into 'pubsubclient-src'...
+fatal: unable to access 'https://github.com/knolleary/pubsubclient.git/': Failed to connect to github.com port 443 after 64 ms: Could not connect to server
+-- Had to git clone more than once: 3 times.
+CMake Error at pubsubclient-subbuild/pubsubclient-populate-prefix/tmp/pubsubclient-populate-gitclone.cmake:39 (message):
+  Failed to clone repository: 'https://github.com/knolleary/pubsubclient.git'
+
+
+[1/9] Creating directories for 'pubsubclient-populate'
+[1/9] Performing download step (git clone) for 'pubsubclient-populate'
+FAILED: pubsubclient-populate-prefix/src/pubsubclient-populate-stamp/pubsubclient-populate-download D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2_dev/_deps/pubsubclient-subbuild/pubsubclient-populate-prefix/src/pubsubclient-populate-stamp/pubsubclient-populate-download 
+cmd.exe /C "cd /D "D:\Ahmed\SmartAssist-FYP\SmartAssist App\Smart-Assist\firmware\main_controller\idf_project\build_phase2_dev\_deps" && "C:\Users\LAPTOPS LOUNGE\.espressif\tools\cmake\3.24.0\bin\cmake.exe" -P "D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2_dev/_deps/pubsubclient-subbuild/pubsubclient-populate-prefix/tmp/pubsubclient-populate-gitclone.cmake" && "C:\Users\LAPTOPS LOUNGE\.espressif\tools\cmake\3.24.0\bin\cmake.exe" -E touch "D:/Ahmed/SmartAssist-FYP/SmartAssist App/Smart-Assist/firmware/main_controller/idf_project/build_phase2_dev/_deps/pubsubclient-subbuild/pubsubclient-populate-prefix/src/pubsubclient-populate-stamp/pubsubclient-populate-download""
+ninja: build stopped: subcommand failed.
+
+CMake Error at C:/Users/LAPTOPS LOUNGE/.espressif/tools/cmake/3.24.0/share/cmake-3.24/Modules/FetchContent.cmake:1601 (message):
+  Build step for pubsubclient failed: 1
+Call Stack (most recent call first):
+  C:/Users/LAPTOPS LOUNGE/.espressif/tools/cmake/3.24.0/share/cmake-3.24/Modules/FetchContent.cmake:1741:EVAL:2 (__FetchContent_directPopulate)
+  C:/Users/LAPTOPS LOUNGE/.espressif/tools/cmake/3.24.0/share/cmake-3.24/Modules/FetchContent.cmake:1741 (cmake_language)
+  CMakeLists.txt:11 (FetchContent_Populate)
+
+

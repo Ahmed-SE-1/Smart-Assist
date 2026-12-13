@@ -12,6 +12,7 @@
 #include <BLEUtils.h>
 #include <HTTPClient.h>
 #include <Preferences.h>
+#include <mbedtls/md.h>
 #include <time.h>
 
 #include <freertos/FreeRTOS.h>
@@ -27,6 +28,7 @@ String mqttPassword;
 // project routing configuration, not an Admin or MQTT credential.
 const char* FIREBASE_WEB_API_KEY = "AIzaSyDyViB6jCVE0mxUYpx-qnBCV8xePDhOp8U";
 const char* WORKER_CLAIM_PATH = "/v1/controller/claims";
+const char* WORKER_MQTT_CREDENTIALS_PATH = "/v1/controller/mqtt-credentials";
 const char* WORKER_RECOVER_PATH = "/v1/controller/credentials/recover";
 const char* WORKER_IDENTITY_MIGRATE_PATH = "/v1/controller/identity/migrate";
 const char* WORKER_READINESS_PATH = "/v1/controller/readiness";
@@ -158,6 +160,7 @@ MrY=
 WiFiClientSecure secureClient;
 PubSubClient mqttClient(secureClient);
 Preferences preferences;
+WebServer provisioningServer(80);
 
 String commandTopic;
 String pirEventTopic;
@@ -172,6 +175,7 @@ String unpairPhase;
 String pendingRecoverySecret;  // Device-generated, short-lived; protected NVS only.
 String volatilePairingToken;  // RAM only; never persisted.
 int credentialGeneration = 0;
+int mqttCredentialGeneration = 0;
 uint32_t idTokenExpiresAtMs = 0;
 bool firebaseSessionAuthenticated = false;
 uint32_t nextMqttAttemptMs = 0;
@@ -180,6 +184,7 @@ uint32_t nextAckAttemptMs = 0;
 uint32_t nextPairingAttemptMs = 0;
 uint32_t nextControllerPollMs = 0;
 uint32_t nextReadinessAttemptMs = 0;
+uint32_t nextMqttCredentialAttemptMs = 0;
 bool wifiStarted = false;
 bool espNowReady = false;
 bool blePairingBusy = false;
@@ -187,6 +192,31 @@ bool recoveryAttemptMade = false;
 bool preferencesReady = false;
 bool pairingReadinessPending = false;
 bool cloudPairingReady = false;
+String provisionedWifiSsid;
+String provisionedWifiPassword;
+String setupPassword;
+String provisioningNonce;
+String provisioningChallenge;
+uint32_t provisioningChallengeExpiresAt = 0;
+bool provisioningChallengeUsed = true;
+String provisioningSsid;
+String provisioningPhase = "idle";
+String provisioningError;
+uint32_t provisioningNonceExpiresAt = 0;
+uint32_t provisioningLockoutUntil = 0;
+uint8_t provisioningAuthFailures = 0;
+uint32_t provisioningStartedAt = 0;
+uint32_t provisioningCompletedAt = 0;
+uint32_t provisioningRetryAt = 0;
+uint32_t wifiProvisioningStartedAt = 0;
+bool provisioningServerStarted = false;
+bool provisioningNonceUsed = false;
+bool provisioningClaimQueued = false;
+bool provisioningWifiCandidate = false;
+uint32_t reprovisionButtonPressedAt = 0;
+bool reprovisionButtonTriggered = false;
+bool provisioningResetRequested = false;
+String provisioningPairingToken;  // Volatile only; never logged or persisted.
 
 static const char* BLE_SERVICE_UUID = "9b0a1000-6f2a-4d71-9c3e-2a4b5c6d7e80";
 static const char* BLE_REQUEST_UUID = "9b0a1001-6f2a-4d71-9c3e-2a4b5c6d7e80";
@@ -350,6 +380,8 @@ bool postHttps(const char* caCertificate, const String& url, const String& body,
   return httpCode >= 200 && httpCode < 300;
 }
 
+bool refreshFirebaseIdToken(bool force = false);
+
 String workerUrl(const String& path) {
   String base = CONFIG_SMARTASSIST_WORKER_BASE_URL;
   base.trim();
@@ -391,6 +423,69 @@ bool workerPost(const String& path, JsonDocument& data, const String& bearer,
   return true;
 }
 
+bool provisionMqttCredentials() {
+  if (!PROTECTED_NVS_AVAILABLE || !NVS_ENCRYPTION_AVAILABLE || !preferencesReady ||
+      houseId.isEmpty() || controllerId.isEmpty() || credentialGeneration <= 0 ||
+      !refreshFirebaseIdToken()) return false;
+  StaticJsonDocument<192> request;
+  request["controllerId"] = controllerId;
+  DynamicJsonDocument response(1024);
+  if (!workerPost(WORKER_MQTT_CREDENTIALS_PATH, request, firebaseIdToken, response)) {
+    Serial.println("Per-controller MQTT credential issuance is pending.");
+    return false;
+  }
+  const String username = response["username"].as<String>();
+  String password = response["password"].as<String>();
+  const String expectedUsername = "sa_" + controllerId.substring(5) +
+      "_g" + String(credentialGeneration);
+  if (username != expectedUsername || password.length() < 32 ||
+      response["credentialGeneration"] != credentialGeneration ||
+      response["houseId"] != houseId) {
+    password = "";
+    response.clear();
+    Serial.println("EMQX credential response validation failed.");
+    return false;
+  }
+  response.clear();
+  const bool staged =
+      preferences.putString("mqtt_next_user", username) == username.length() &&
+      preferences.putString("mqtt_next_pass", password) == password.length() &&
+      preferences.putInt("mqtt_next_gen", credentialGeneration) > 0;
+  if (!staged) {
+    preferences.remove("mqtt_next_user");
+    preferences.remove("mqtt_next_pass");
+    preferences.remove("mqtt_next_gen");
+    password = "";
+    Serial.println("Protected MQTT credential persistence failed.");
+    return false;
+  }
+  if (preferences.putString("mqtt_user", username) != username.length() ||
+      preferences.putString("mqtt_pass", password) != password.length() ||
+      preferences.putInt("mqtt_cred_gen", credentialGeneration) <= 0) {
+    password = "";
+    Serial.println("Protected MQTT credential commit deferred; staged data will recover after reboot.");
+    return false;
+  }
+  preferences.remove("mqtt_next_user");
+  preferences.remove("mqtt_next_pass");
+  preferences.remove("mqtt_next_gen");
+  mqttUsername = username;
+  mqttPassword = password;
+  mqttCredentialGeneration = credentialGeneration;
+  password = "";
+  Serial.println("Per-controller MQTT credentials stored in protected NVS.");
+  return true;
+}
+
+void retryMqttCredentialProvisioning() {
+  if (houseId.isEmpty() || controllerId.isEmpty() ||
+      (mqttCredentialGeneration == credentialGeneration &&
+       !mqttUsername.isEmpty() && !mqttPassword.isEmpty()) ||
+      static_cast<int32_t>(millis() - nextMqttCredentialAttemptMs) < 0) return;
+  nextMqttCredentialAttemptMs = millis() + 15000;
+  provisionMqttCredentials();
+}
+
 bool signInWithCustomToken(const String& customToken, const String& expectedUid,
                            String& newRefreshToken, String& newIdToken,
                            int& tokenLifetimeSeconds) {
@@ -423,7 +518,7 @@ bool signInWithCustomToken(const String& customToken, const String& expectedUid,
          tokenLifetimeSeconds > 0;
 }
 
-bool refreshFirebaseIdToken(bool force = false) {
+bool refreshFirebaseIdToken(bool force) {
   if (firebaseIdToken.length() > 0 && !force &&
       static_cast<int32_t>(idTokenExpiresAtMs - millis()) > 120000) {
     firebaseSessionAuthenticated = true;
@@ -476,6 +571,8 @@ bool reportControllerReadiness() {
   if (!PROTECTED_NVS_AVAILABLE || !NVS_ENCRYPTION_AVAILABLE ||
       !preferencesReady || houseId.isEmpty() || controllerId.isEmpty() ||
       credentialGeneration <= 0 || firebaseRefreshToken.isEmpty() ||
+      mqttCredentialGeneration != credentialGeneration || mqttUsername.isEmpty() ||
+      mqttPassword.isEmpty() ||
       !refreshFirebaseIdToken()) {
     return false;
   }
@@ -493,6 +590,8 @@ bool reportControllerReadiness() {
   }
   cloudPairingReady = true;
   pairingReadinessPending = false;
+  provisioningPhase = mqttClient.connected() ? "complete" : "connecting_mqtt";
+  if (provisioningPhase == "complete") provisioningCompletedAt = millis();
   Serial.println("Cloud pairing identity and protected storage confirmed.");
   return true;
 }
@@ -558,11 +657,21 @@ void loadPersistentIdentity() {
     // Broker credentials are provisioned per controller into encrypted NVS.
     mqttUsername = preferences.getString("mqtt_user", "");
     mqttPassword = preferences.getString("mqtt_pass", "");
+    mqttCredentialGeneration = preferences.getInt("mqtt_cred_gen", 0);
+    setupPassword = preferences.getString("setup_pass", "");
+    provisionedWifiSsid = preferences.getString("wifi_ssid", "");
+    provisionedWifiPassword = preferences.getString("wifi_pass", "");
+    // Discard an interrupted attempt but retain the previous known-good network.
+    preferences.remove("wifi_next_ssid");
+    preferences.remove("wifi_next_pass");
   }
 #else
   // Development Mode never loads or persists broker credentials in NVS.
   mqttUsername = "";
   mqttPassword = "";
+  setupPassword = "";
+  provisionedWifiSsid = "";
+  provisionedWifiPassword = "";
 #endif
   constexpr const char* STORAGE_PROBE_KEY = "storage_probe";
   constexpr uint8_t STORAGE_PROBE_VALUE = 0xA7;
@@ -640,6 +749,25 @@ void loadPersistentIdentity() {
       preferences.remove("house_id");
       houseId = "";
     }
+  }
+  const int stagedMqttGeneration = preferences.getInt("mqtt_next_gen", 0);
+  const String stagedMqttUsername = preferences.getString("mqtt_next_user", "");
+  const String stagedMqttPassword = preferences.getString("mqtt_next_pass", "");
+  if (stagedMqttGeneration == credentialGeneration &&
+      !stagedMqttUsername.isEmpty() && !stagedMqttPassword.isEmpty()) {
+    preferences.putString("mqtt_user", stagedMqttUsername);
+    preferences.putString("mqtt_pass", stagedMqttPassword);
+    preferences.putInt("mqtt_cred_gen", stagedMqttGeneration);
+    mqttUsername = stagedMqttUsername;
+    mqttPassword = stagedMqttPassword;
+    mqttCredentialGeneration = stagedMqttGeneration;
+  }
+  preferences.remove("mqtt_next_user");
+  preferences.remove("mqtt_next_pass");
+  preferences.remove("mqtt_next_gen");
+  if (mqttCredentialGeneration != credentialGeneration) {
+    mqttUsername = "";
+    mqttPassword = "";
   }
   if (!houseId.isEmpty() &&
       (!isMacControllerId(controllerId) || firebaseRefreshToken.isEmpty() ||
@@ -1258,7 +1386,10 @@ void processPirEvents() {
 
 // ---------- Forward MQTT Command ----------
 
-void forwardToNode(
+String recentCommandIds[32];
+size_t recentCommandCursor = 0;
+
+bool forwardToNode(
   uint8_t* mac,
   byte* payload,
   unsigned int length,
@@ -1267,7 +1398,7 @@ void forwardToNode(
 
   if (length > 250) {
     Serial.println("ERROR: ESP-NOW packet too large!");
-    return;
+    return false;
   }
 
   esp_err_t result = esp_now_send(
@@ -1280,13 +1411,50 @@ void forwardToNode(
 
     Serial.print("Command forwarded to ");
     Serial.println(nodeName);
+    return true;
 
   } else {
 
     Serial.print("ESP-NOW send failed: ");
     Serial.println(result);
+    return false;
 
   }
+}
+
+int dispatchRoomCommand(const char* nodeName, uint8_t* nodeMac,
+                        const byte* payload, unsigned int length) {
+  StaticJsonDocument<192> request;
+  if (payload == nullptr || length == 0 || length > 250 ||
+      deserializeJson(request, payload, length) ||
+      !request["cmdId"].is<const char*>() ||
+      !request["channel"].is<int>() ||
+      !request["state"].is<const char*>()) return 0;
+  const String commandId = request["cmdId"].as<String>();
+  const int channel = request["channel"].as<int>();
+  const String state = request["state"].as<String>();
+  if (!validOperationId(commandId) || channel < 0 || channel > 2 ||
+      (state != "ON" && state != "OFF")) return 0;
+  for (const String& previous : recentCommandIds) {
+    if (previous == commandId) return 2;
+  }
+  DynamicJsonDocument compatible(128);
+  compatible["cmdId"] = commandId;
+  compatible["channel"] = channel;
+  compatible["state"] = state;
+  char encoded[192] = {};
+  const size_t encodedLength = serializeJson(compatible, encoded, sizeof(encoded));
+  if (encodedLength == 0 || encodedLength >= sizeof(encoded)) return 0;
+  const size_t slot = recentCommandCursor++ % 32;
+  recentCommandIds[slot] = commandId;
+  if (!forwardToNode(nodeMac, reinterpret_cast<byte*>(encoded),
+                     static_cast<unsigned int>(encodedLength), nodeName)) {
+    recentCommandIds[slot] = "";
+    memset(encoded, 0, sizeof(encoded));
+    return 0;
+  }
+  memset(encoded, 0, sizeof(encoded));
+  return 1;
 }
 
 bool isValidRoomCommandPayload(byte* payload, unsigned int length) {
@@ -1297,7 +1465,9 @@ bool isValidRoomCommandPayload(byte* payload, unsigned int length) {
       !request["state"].is<const char*>()) return false;
   const int channel = request["channel"].as<int>();
   const String state = request["state"].as<String>();
-  return channel >= 0 && channel <= 2 && (state == "ON" || state == "OFF");
+  const String commandId = request["cmdId"].as<String>();
+  return channel >= 0 && channel <= 2 && (state == "ON" || state == "OFF") &&
+      request["cmdId"].is<const char*>() && validOperationId(commandId);
 }
 
 
@@ -1332,22 +1502,22 @@ void mqttCallback(
   }
   if (room1Topic.equals(topic)) {
     Serial.println("MQTT Room 1 command received.");
-    forwardToNode(
+    dispatchRoomCommand(
+      "NODE 1",
       NODE1_MAC,
       payload,
-      length,
-      "NODE 1"
+      length
     );
 
   }
 
   else if (room2Topic.equals(topic)) {
     Serial.println("MQTT Room 2 command received.");
-    forwardToNode(
+    dispatchRoomCommand(
+      "NODE 2",
       NODE2_MAC,
       payload,
-      length,
-      "NODE 2"
+      length
     );
 
   }
@@ -1355,6 +1525,301 @@ void mqttCallback(
   else Serial.println("MQTT room command rejected: topic is not assigned to this House.");
 }
 
+// ---------- SoftAP provisioning ----------
+
+String newProvisioningNonce() {
+  char value[49];
+  for (size_t i = 0; i < 24; ++i) {
+    snprintf(value + (i * 2), 3, "%02x", static_cast<unsigned>(esp_random() & 0xff));
+  }
+  value[48] = '\0';
+  return String(value);
+}
+
+void processFactorySetupSecret() {
+  if (!PROTECTED_NVS_AVAILABLE || !preferencesReady || !setupPassword.isEmpty() ||
+      !provisionedWifiSsid.isEmpty() || Serial.available() <= 0) return;
+  String line = Serial.readStringUntil('\n');
+  line.trim();
+  const String prefix = "FACTORY_SETUP_SECRET:";
+  if (!line.startsWith(prefix)) return;
+  const String candidate = line.substring(prefix.length());
+  bool valid = candidate.length() == 43;
+  for (size_t i = 0; valid && i < candidate.length(); ++i) {
+    const char c = candidate[i];
+    valid = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+        (c >= '0' && c <= '9') || c == '_' || c == '-';
+  }
+  if (!valid) {
+    Serial.println("Factory setup secret rejected.");
+    return;
+  }
+  if (preferences.putString("setup_pass", candidate) != candidate.length()) {
+    Serial.println("Factory setup secret storage failed.");
+    return;
+  }
+  setupPassword = candidate;
+  Serial.println("Factory setup secret enrolled in protected storage.");
+}
+
+bool constantTimeEquals(const String& left, const String& right) {
+  if (left.length() != right.length()) return false;
+  uint8_t difference = 0;
+  for (size_t i = 0; i < left.length(); ++i) {
+    difference |= static_cast<uint8_t>(left[i]) ^ static_cast<uint8_t>(right[i]);
+  }
+  return difference == 0;
+}
+
+String setupChallengeProof(const String& challenge) {
+  const mbedtls_md_info_t* info = mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
+  if (info == nullptr) return "";
+  const String message = "SmartAssist-Setup-v1:" + challenge;
+  uint8_t digest[32] = {};
+  if (mbedtls_md_hmac(info,
+                      reinterpret_cast<const unsigned char*>(setupPassword.c_str()),
+                      setupPassword.length(),
+                      reinterpret_cast<const unsigned char*>(message.c_str()),
+                      message.length(), digest) != 0) return "";
+  char encoded[65] = {};
+  for (size_t i = 0; i < sizeof(digest); ++i) {
+    snprintf(encoded + (i * 2), 3, "%02x", digest[i]);
+  }
+  memset(digest, 0, sizeof(digest));
+  return String(encoded);
+}
+
+bool validProvisioningSession() {
+  if (provisioningNonce.isEmpty() || provisioningNonceUsed ||
+      static_cast<int32_t>(provisioningNonceExpiresAt - millis()) <= 0) return false;
+  return constantTimeEquals(provisioningServer.header("X-Setup-Session"), provisioningNonce);
+}
+
+void provisioningStatus(bool includePrivate = false) {
+  StaticJsonDocument<512> response;
+  response["version"] = 1;
+  response["controllerId"] = deriveControllerId();
+  response["ssid"] = provisioningSsid;
+  response["phase"] = provisioningPhase;
+  response["wifiConnected"] = WiFi.status() == WL_CONNECTED;
+  response["backendRegistered"] = cloudPairingReady;
+  response["mqttConnected"] = mqttClient.connected();
+  if (!provisioningError.isEmpty()) response["error"] = provisioningError;
+  if (includePrivate && validProvisioningSession()) {
+    response["houseId"] = houseId;
+  }
+  String body;
+  serializeJson(response, body);
+  provisioningServer.send(200, "application/json", body);
+}
+
+void startProvisioningServer() {
+  if (provisioningServerStarted) return;
+  if (provisioningRetryAt != 0 &&
+      static_cast<int32_t>(millis() - provisioningRetryAt) < 0) return;
+  provisioningRetryAt = 0;
+  if (setupPassword.length() < 12 || !PROTECTED_NVS_AVAILABLE ||
+      !NVS_ENCRYPTION_AVAILABLE) {
+    if (provisioningPhase != "setup_secret_missing") {
+      Serial.println("Provisioning disabled: unique setup secret or encrypted NVS is unavailable.");
+    }
+    provisioningPhase = "setup_secret_missing";
+    return;
+  }
+  const String mac = WiFi.macAddress();
+  String suffix;
+  for (int i = max(0, static_cast<int>(mac.length()) - 8); i < mac.length(); ++i) {
+    if (mac[i] != ':') suffix += static_cast<char>(toupper(mac[i]));
+  }
+  provisioningSsid = "SmartAssist-" + suffix;
+  WiFi.mode(WIFI_AP_STA);
+  if (!WiFi.softAP(provisioningSsid.c_str(), setupPassword.c_str())) {
+    Serial.println("Provisioning AP failed to start.");
+    return;
+  }
+  const char* sessionHeaders[] = {"X-Setup-Session"};
+  provisioningServer.collectHeaders(sessionHeaders, 1);
+  provisioningServer.on("/v1/status", HTTP_GET, []() {
+    if (!validProvisioningSession()) {
+      provisioningStatus(false);  // Read-only status is intentionally public on WPA2 AP.
+      return;
+    }
+    provisioningStatus(true);
+  });
+  provisioningServer.on("/v1/challenge", HTTP_GET, []() {
+    if (static_cast<int32_t>(millis() - provisioningLockoutUntil) < 0) {
+      provisioningServer.send(429, "application/json", "{\"error\":\"locked\"}");
+      return;
+    }
+    provisioningChallenge = newProvisioningNonce();
+    provisioningChallengeExpiresAt = millis() + 60000UL;
+    provisioningChallengeUsed = false;
+    StaticJsonDocument<192> response;
+    response["version"] = 1;
+    response["challenge"] = provisioningChallenge;
+    response["expiresInSeconds"] = 60;
+    String body;
+    serializeJson(response, body);
+    provisioningServer.send(200, "application/json", body);
+  });
+  provisioningServer.on("/v1/session", HTTP_POST, []() {
+    if (static_cast<int32_t>(millis() - provisioningLockoutUntil) < 0) {
+      provisioningServer.send(429, "application/json", "{\"error\":\"locked\"}");
+      return;
+    }
+    if (!provisioningServer.hasArg("plain") || provisioningServer.arg("plain").length() > 512) {
+      provisioningServer.send(413, "application/json", "{\"error\":\"invalid_request\"}");
+      return;
+    }
+    StaticJsonDocument<512> request;
+    if (deserializeJson(request, provisioningServer.arg("plain")) || request["version"] != 1 ||
+        !request["challenge"].is<const char*>() || !request["proof"].is<const char*>()) {
+      provisioningServer.send(400, "application/json", "{\"error\":\"invalid_request\"}");
+      return;
+    }
+    const String suppliedChallenge = request["challenge"].as<String>();
+    const String suppliedProof = request["proof"].as<String>();
+    const bool challengeValid = !provisioningChallengeUsed &&
+        static_cast<int32_t>(provisioningChallengeExpiresAt - millis()) > 0 &&
+        constantTimeEquals(suppliedChallenge, provisioningChallenge);
+    provisioningChallengeUsed = true;
+    const String expectedProof = challengeValid ? setupChallengeProof(suppliedChallenge) : "";
+    if (expectedProof.isEmpty() || !constantTimeEquals(suppliedProof, expectedProof)) {
+      if (++provisioningAuthFailures >= 5) {
+        provisioningAuthFailures = 0;
+        provisioningLockoutUntil = millis() + 60000;
+      }
+      provisioningServer.send(401, "application/json", "{\"error\":\"unauthorized\"}");
+      return;
+    }
+    provisioningAuthFailures = 0;
+    provisioningChallenge = "";
+    provisioningNonce = newProvisioningNonce();
+    provisioningNonceExpiresAt = millis() + 5UL * 60UL * 1000UL;
+    provisioningNonceUsed = false;
+    StaticJsonDocument<256> response;
+    response["version"] = 1;
+    response["session"] = provisioningNonce;
+    response["expiresInSeconds"] = 300;
+    String body;
+    serializeJson(response, body);
+    provisioningServer.send(200, "application/json", body);
+  });
+  provisioningServer.on("/v1/config", HTTP_POST, []() {
+    if (!validProvisioningSession()) {
+      provisioningServer.send(401, "application/json", "{\"error\":\"session_expired\"}");
+      return;
+    }
+    if (!provisioningServer.hasArg("plain") || provisioningServer.arg("plain").length() > 1536) {
+      provisioningServer.send(413, "application/json", "{\"error\":\"invalid_request\"}");
+      return;
+    }
+    StaticJsonDocument<1536> request;
+    if (deserializeJson(request, provisioningServer.arg("plain")) || request["version"] != 1 ||
+        !request["ssid"].is<const char*>() || !request["password"].is<const char*>() ||
+        !request["pairingToken"].is<const char*>()) {
+      provisioningServer.send(400, "application/json", "{\"error\":\"invalid_request\"}");
+      return;
+    }
+    const String ssid = request["ssid"].as<String>();
+    const String password = request["password"].as<String>();
+    const String token = request["pairingToken"].as<String>();
+    if (ssid.isEmpty() || ssid.length() > 32 || password.length() > 63 ||
+        (houseId.isEmpty() && !validPairingToken(token)) ||
+        provisioningPhase == "connecting_wifi" || provisioningPhase == "claiming") {
+      provisioningServer.send(400, "application/json", "{\"error\":\"invalid_configuration\"}");
+      return;
+    }
+    provisioningNonceUsed = true;
+    provisioningPairingToken = token;
+    provisioningPhase = "connecting_wifi";
+    provisioningError = "";
+    if (preferences.putString("wifi_next_ssid", ssid) != ssid.length() ||
+        preferences.putString("wifi_next_pass", password) != password.length()) {
+      provisioningPairingToken = "";
+      provisioningPhase = "failed";
+      provisioningError = "storage_unavailable";
+      provisioningServer.send(503, "application/json", "{\"error\":\"storage_unavailable\"}");
+      return;
+    }
+    provisionedWifiSsid = ssid;
+    provisionedWifiPassword = password;
+    provisioningWifiCandidate = true;
+    wifiProvisioningStartedAt = millis();
+    wifiStarted = false;
+    nextWifiAttemptMs = 0;
+    WiFi.disconnect(false, false);
+    provisioningServer.send(202, "application/json", "{\"version\":1,\"phase\":\"connecting_wifi\"}");
+  });
+  provisioningServer.on("/v1/reset", HTTP_POST, []() {
+    if (!validProvisioningSession()) {
+      provisioningServer.send(401, "application/json", "{\"error\":\"session_expired\"}");
+      return;
+    }
+    provisioningNonceUsed = true;
+    preferences.remove("wifi_next_ssid");
+    preferences.remove("wifi_next_pass");
+    preferences.remove("wifi_ssid");
+    preferences.remove("wifi_pass");
+    provisionedWifiSsid = "";
+    provisionedWifiPassword = "";
+    provisioningPairingToken = "";
+    WiFi.disconnect(true, true);
+    WiFi.mode(WIFI_AP_STA);
+    provisioningPhase = "waiting_for_wifi";
+    provisioningError = "";
+    wifiStarted = false;
+    provisioningServer.send(200, "application/json", "{\"version\":1,\"phase\":\"waiting_for_wifi\"}");
+  });
+  provisioningServer.begin();
+  provisioningServerStarted = true;
+  provisioningStartedAt = millis();
+  Serial.printf("Protected provisioning AP started: %s\n", provisioningSsid.c_str());
+}
+
+void stopProvisioningServer() {
+  if (!provisioningServerStarted) return;
+  provisioningServer.stop();
+  WiFi.softAPdisconnect(true);
+  provisioningServerStarted = false;
+  provisioningNonce = "";
+  provisioningPairingToken = "";
+  if (WiFi.status() == WL_CONNECTED) WiFi.mode(WIFI_STA);
+  Serial.println("Temporary provisioning AP stopped.");
+}
+
+void handleProvisioning() {
+#if defined(CONFIG_SMARTASSIST_REPROVISION_GPIO) && CONFIG_SMARTASSIST_REPROVISION_GPIO >= 0
+  if (!provisioningServerStarted) {
+    if (digitalRead(CONFIG_SMARTASSIST_REPROVISION_GPIO) == LOW) {
+      if (reprovisionButtonPressedAt == 0) reprovisionButtonPressedAt = millis();
+      if (!reprovisionButtonTriggered &&
+          static_cast<uint32_t>(millis() - reprovisionButtonPressedAt) >= 5000) {
+        reprovisionButtonTriggered = true;
+        provisioningPhase = "waiting_for_wifi";
+        provisioningError = "";
+        startProvisioningServer();
+      }
+    } else {
+      reprovisionButtonPressedAt = 0;
+      reprovisionButtonTriggered = false;
+    }
+  }
+#endif
+  if (provisioningServerStarted) {
+    provisioningServer.handleClient();
+    if (provisioningPhase == "complete" &&
+        provisioningCompletedAt != 0 &&
+        static_cast<uint32_t>(millis() - provisioningCompletedAt) > 30000) {
+      stopProvisioningServer();
+    } else if (static_cast<uint32_t>(millis() - provisioningStartedAt) >
+                   20UL * 60UL * 1000UL &&
+               provisioningPhase != "complete") {
+      provisioningRetryAt = millis() + 60000;
+      stopProvisioningServer();
+    }
+  }
+}
 
 // ---------- WiFi Connection ----------
 
@@ -1362,7 +1827,7 @@ void connectWiFi() {
   static bool configured = false;
   static bool previouslyConnected = false;
   if (!configured) {
-    WiFi.mode(WIFI_STA);
+    WiFi.mode(provisioningServerStarted ? WIFI_AP_STA : WIFI_STA);
     WiFi.setSleep(false);
     WiFi.setAutoReconnect(true);
     configured = true;
@@ -1373,16 +1838,52 @@ void connectWiFi() {
       Serial.println(WiFi.localIP());
       Serial.printf("WiFi channel: %d\n", (int)WiFi.channel());
       previouslyConnected = true;
+      if (preferencesReady && provisioningWifiCandidate && !provisionedWifiSsid.isEmpty() &&
+          preferences.getString("wifi_next_ssid", "").length() > 0) {
+        preferences.putString("wifi_ssid", provisionedWifiSsid);
+        preferences.putString("wifi_pass", provisionedWifiPassword);
+        preferences.remove("wifi_next_ssid");
+        preferences.remove("wifi_next_pass");
+          provisioningPhase = houseId.isEmpty()
+              ? "claiming"
+              : (mqttClient.connected() ? "complete" : "connecting_mqtt");
+          if (provisioningPhase == "complete") provisioningCompletedAt = millis();
+        provisioningWifiCandidate = false;
+      }
+      if (!provisioningPairingToken.isEmpty() && pairingRequestQueue != nullptr) {
+        PairingRequestMessage message{};
+        provisioningPairingToken.toCharArray(message.token, sizeof(message.token));
+        if (xQueueSend(pairingRequestQueue, &message, 0) == pdTRUE) {
+          provisioningClaimQueued = true;
+          provisioningPairingToken = "";
+        }
+      }
       configTime(0, 0, "pool.ntp.org", "time.google.com");
       // ESP-NOW peers use channel 0, i.e. the station's current AP channel.
     }
     return;
   }
   previouslyConnected = false;
+  if (provisioningWifiCandidate &&
+      static_cast<uint32_t>(millis() - wifiProvisioningStartedAt) > 45000) {
+    preferences.remove("wifi_next_ssid");
+    preferences.remove("wifi_next_pass");
+    provisionedWifiSsid = preferences.getString("wifi_ssid", "");
+    provisionedWifiPassword = preferences.getString("wifi_pass", "");
+    provisioningPairingToken = "";
+    provisioningWifiCandidate = false;
+    provisioningPhase = "failed";
+    provisioningError = "wifi_connection_failed";
+    wifiStarted = false;
+    nextWifiAttemptMs = millis() + 10000;
+  }
   if (!wifiStarted || static_cast<int32_t>(millis() - nextWifiAttemptMs) >= 0) {
-    // Use credentials provisioned by the platform's Wi-Fi provisioning flow.
-    // Never embed or print the network password in firmware source.
-    WiFi.begin();
+    if (provisionedWifiSsid.isEmpty()) {
+      provisioningPhase = "waiting_for_wifi";
+      startProvisioningServer();
+      return;
+    }
+    WiFi.begin(provisionedWifiSsid.c_str(), provisionedWifiPassword.c_str());
     wifiStarted = true;
     nextWifiAttemptMs = millis() + 10000;
     Serial.println("WiFi connection attempt started.");
@@ -1396,7 +1897,8 @@ void connectMQTT() {
 #if CONFIG_SMARTASSIST_DEVELOPMENT_MODE
   if (!firebaseSessionAuthenticated) return;
 #endif
-  if (mqttUsername.isEmpty() || mqttPassword.isEmpty()) {
+  if (mqttUsername.isEmpty() || mqttPassword.isEmpty() ||
+      mqttCredentialGeneration != credentialGeneration) {
     static bool missingCredentialsReported = false;
     if (!missingCredentialsReported) {
       Serial.println("MQTT unavailable: protected per-controller credentials are not provisioned.");
@@ -1414,6 +1916,11 @@ void connectMQTT() {
     return;
   }
   Serial.println("MQTT connected over verified TLS.");
+  if (cloudPairingReady && provisioningServerStarted) {
+    provisioningPhase = "complete";
+    provisioningCompletedAt = millis();
+    provisioningError = "";
+  }
 
   const String activeHouse = houseId;
   const String topicHouse = !activeHouse.isEmpty() ? activeHouse : pendingUnpairHouseId;
@@ -1459,8 +1966,15 @@ void setup() {
     Serial.println("Required event queue creation failed; pairing/control disabled.");
   }
 
-  connectWiFi();
   loadPersistentIdentity();
+#if defined(CONFIG_SMARTASSIST_REPROVISION_GPIO) && CONFIG_SMARTASSIST_REPROVISION_GPIO >= 0
+  if (CONFIG_SMARTASSIST_REPROVISION_GPIO < 34) {
+    pinMode(CONFIG_SMARTASSIST_REPROVISION_GPIO, INPUT_PULLUP);
+  } else {
+    pinMode(CONFIG_SMARTASSIST_REPROVISION_GPIO, INPUT);
+  }
+#endif
+  connectWiFi();
   startPairingBle();
 
   // Preserve the existing EMQX CA validation; Firebase uses its own GTS root.
@@ -1479,9 +1993,12 @@ void setup() {
 // ---------- Main Loop ----------
 
 void loop() {
+  processFactorySetupSecret();
+  handleProvisioning();
   connectWiFi();
   if (WiFi.status() == WL_CONNECTED) {
     if (!espNowReady) setupESPNow();
+    retryMqttCredentialProvisioning();
     connectMQTT();
   }
   mqttClient.loop();

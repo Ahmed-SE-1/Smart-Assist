@@ -14,6 +14,19 @@ import { FirebaseAuthAdmin } from "./firebase-auth-admin.ts";
 import { FirestoreRestStore } from "./firestore-rest.ts";
 import { GoogleAdminAuth } from "./google-auth.ts";
 import { FirebaseIdTokenVerifier } from "./firebase-id-token.ts";
+import { issueControllerMqttCredential, revokeControllerMqttCredential } from "./emqx-device-credentials.ts";
+import { assertMqttHouseAssignment } from "./mqtt-house-scope.ts";
+import { createMqttTransport } from "./mqtt-adapter.ts";
+import {
+  completeDeviceCommand, reserveDeviceCommand,
+  validateDeviceCommandAuthorization, validateDeviceCommandInput,
+} from "./device-command.ts";
+import {
+  issueControllerLocalCredential,
+  issueUserLocalAccess,
+  rotateOrRevokeControllerLocalCredentials,
+} from "./local-credentials.ts";
+import { SlidingWindowRateLimiter } from "./rate-limit.ts";
 import { createLogger } from "./logging.ts";
 import type { Env, FirebaseIdClaims } from "./types.ts";
 
@@ -48,6 +61,7 @@ export async function fetchAllRowsByStatus(
 
 const logger = createLogger((level, entry) => console[level === "error" ? "error" : level === "warn" ? "warn" : "log"](JSON.stringify(entry)));
 const MAX_BODY_DEFAULT = 16_384;
+const rateLimiter = new SlidingWindowRateLimiter();
 interface ScheduledEventLike { scheduledTime: number; cron: string; }
 
 export default {
@@ -78,6 +92,33 @@ export default {
         const token = randomBytes(32).toString("base64url");
         const result = await createPairingSession({ store, uid: identity.sub, houseId, token, now, serverTimestamp });
         return json({ ...result, expiresAt: result.expiresAt.toISOString(), token }, 200, cors);
+      }
+      if (path === "/v1/controller/commands" && request.method === "POST") {
+        const identity = await requireUser(request, verifier, auth);
+        rateLimiter.consume(`cmd:${identity.sub}`, 60, 60_000, now.getTime());
+        const command = validateDeviceCommandInput(input, identity.sub);
+        await validateDeviceCommandAuthorization(store, command);
+        const reservation = await reserveDeviceCommand(store, command, now);
+        if (!reservation.publish) {
+          return json({ commandId: command.commandId, status: reservation.status }, 202, cors);
+        }
+        const topic = `smartassist/${command.houseId}/${command.nodeId}/cmd`;
+        try {
+          await createMqttTransport(env).publish(topic, JSON.stringify({
+            cmdId: command.commandId,
+            channel: command.channel,
+            state: command.state,
+          }), 1, false);
+          await completeDeviceCommand(store, command, "queued", now);
+          return json({ commandId: command.commandId, status: "queued" }, 202, cors);
+        } catch (error) {
+          await completeDeviceCommand(store, command, "unknown", now);
+          logger.warn("device_command_publish_unknown", {
+            commandId: command.commandId,
+            category: error instanceof ApiError ? error.code : "publish_error",
+          });
+          throw new ApiError("unavailable", "Command delivery outcome is unknown; do not resend with a new command ID.");
+        }
       }
       if (path === "/v1/controller/identity-migration-sessions" && request.method === "POST") {
         const identity = await requireUser(request, verifier, auth);
@@ -161,16 +202,130 @@ export default {
         });
         return json({ status: "cloud_ready", controllerId, houseId, credentialGeneration: identity.generation }, 200, cors);
       }
-      if (path === "/v1/controller/operations/poll" && request.method === "POST") {
+      if (path === "/v1/controller/mqtt-credentials" && request.method === "POST") {
         const controllerId = validateMacDerivedControllerId(input.controllerId);
         const identity = await requireControllerIdentity(request, verifier, auth, store, controllerId, now);
-        const operation = await pollMainControllerOperation({
+        const current = await store.get("controllers", controllerId);
+        const house = await store.get("houses", identity.houseId);
+        assertMqttHouseAssignment(current, house, controllerId, identity.houseId, identity.generation);
+        const issued = await issueControllerMqttCredential({
+          env,
+          controllerId,
+          houseId: identity.houseId,
+          credentialGeneration: identity.generation,
+        });
+        await store.runTransaction(async tx => {
+          const controllerRef = store.doc("controllers", controllerId);
+          const houseRef = store.doc("houses", identity.houseId);
+          const [controllerSnapshot, houseSnapshot] = await Promise.all([
+            tx.get(controllerRef), tx.get(houseRef),
+          ]);
+          const controller = controllerSnapshot.data();
+          const assignedHouse = houseSnapshot.data();
+          assertMqttHouseAssignment(
+            controllerSnapshot.exists ? controller : undefined,
+            houseSnapshot.exists ? assignedHouse : undefined,
+            controllerId,
+            identity.houseId,
+            identity.generation,
+          );
+          tx.update(controllerRef, {
+            mqttUsername: issued.username,
+            mqttCredentialGeneration: issued.credentialGeneration,
+            mqttCredentialStatus: "active",
+            mqttCredentialIssuedAt: now,
+          });
+        });
+        return json({ ...issued, houseId: identity.houseId }, 200, cors);
+      }
+      if (path === "/v1/controller/local-credentials" && request.method === "POST") {
+        const controllerId = validateMacDerivedControllerId(input.controllerId);
+        const identity = await requireControllerIdentity(request, verifier, auth, store, controllerId, now);
+        const issued = await issueControllerLocalCredential({
+          env,
           store,
           controllerId,
+          houseId: identity.houseId,
           credentialGeneration: identity.generation,
           now,
         });
-        return json({ operation }, 200, cors);
+        return json(issued, 200, cors);
+      }
+      if (path === "/v1/controller/local-access" && request.method === "POST") {
+        const identity = await requireUser(request, verifier, auth);
+        rateLimiter.consume(`local-access:${identity.sub}`, 20, 60_000, now.getTime());
+        const houseId = requiredString(input.houseId, "houseId");
+        const controllerId = validateMacDerivedControllerId(input.controllerId);
+        const access = await issueUserLocalAccess({
+          env,
+          store,
+          uid: identity.sub,
+          houseId,
+          controllerId,
+          now,
+        });
+        return json(access, 200, cors);
+      }
+      if (path === "/v1/controller/local-credentials/rotate" && request.method === "POST") {
+        const identity = await requireUser(request, verifier, auth);
+        rateLimiter.consume(`local-rotate:${identity.sub}`, 10, 5 * 60_000, now.getTime());
+        const houseId = requiredString(input.houseId, "houseId");
+        const controllerId = validateMacDerivedControllerId(input.controllerId);
+        const result = await rotateOrRevokeControllerLocalCredentials({
+          store,
+          mqtt: createMqttTransport(env),
+          uid: identity.sub,
+          houseId,
+          controllerId,
+          disable: false,
+          now,
+        });
+        return json(result, 200, cors);
+      }
+      if (path === "/v1/controller/local-credentials/revoke" && request.method === "POST") {
+        const identity = await requireUser(request, verifier, auth);
+        rateLimiter.consume(`local-revoke:${identity.sub}`, 10, 5 * 60_000, now.getTime());
+        const houseId = requiredString(input.houseId, "houseId");
+        const controllerId = validateMacDerivedControllerId(input.controllerId);
+        const disable = input.disable === true;
+        const result = await rotateOrRevokeControllerLocalCredentials({
+          store,
+          mqtt: createMqttTransport(env),
+          uid: identity.sub,
+          houseId,
+          controllerId,
+          disable,
+          now,
+        });
+        return json(result, 200, cors);
+      }
+      if (path === "/v1/controller/operations/poll" && request.method === "POST") {
+        const controllerId = validateMacDerivedControllerId(input.controllerId);
+        const identity = await requireControllerIdentity(request, verifier, auth, store, controllerId, now);
+        const [operation, controller] = await Promise.all([
+          pollMainControllerOperation({
+            store,
+            controllerId,
+            credentialGeneration: identity.generation,
+            now,
+          }),
+          store.get("controllers", controllerId),
+        ]);
+        const localControl =
+          typeof controller?.localCredentialGeneration === "number" &&
+          Number.isInteger(controller.localCredentialGeneration)
+            ? {
+                localGeneration: controller.localCredentialGeneration,
+                status: typeof controller.localCredentialStatus === "string"
+                  ? controller.localCredentialStatus
+                  : "active",
+                minIssuedAt: typeof controller.localMinIssuedAt === "number" &&
+                  Number.isInteger(controller.localMinIssuedAt)
+                  ? controller.localMinIssuedAt
+                  : 0,
+              }
+            : null;
+        return json({ operation, localControl }, 200, cors);
       }
       if (path === "/v1/controller/unpair-operations" && request.method === "POST") {
         const identity = await requireUser(request, verifier, auth);
@@ -209,6 +364,45 @@ export default {
           const result = action === "prepared"
             ? await acknowledgeMainControllerUnpairPrepared(args)
             : await acknowledgeMainControllerUnpairCompleted(args);
+          if (action === "completed") {
+            await store.runTransaction(async tx => {
+              const ref = store.doc("controllers", controllerId);
+              const current = await tx.get(ref);
+              if (current.exists) {
+                const prevLocalGen = Number(current.data()?.localCredentialGeneration);
+                tx.update(ref, {
+                  localCredentialStatus: "revoked",
+                  localCredentialGeneration:
+                    (Number.isInteger(prevLocalGen) && prevLocalGen >= 0 ? prevLocalGen : 0) + 1,
+                  localCredentialRevokedAt: now,
+                });
+              }
+            });
+            const controller = await store.get("controllers", controllerId);
+            const mqttUsername = typeof controller?.mqttUsername === "string"
+              ? controller.mqttUsername : "";
+            if (mqttUsername) {
+              try {
+                await revokeControllerMqttCredential(env, mqttUsername);
+                await store.runTransaction(async tx => {
+                  const ref = store.doc("controllers", controllerId);
+                  const current = await tx.get(ref);
+                  if (current.exists && current.data()?.mqttUsername === mqttUsername) {
+                    tx.update(ref, { mqttCredentialStatus: "revoked", mqttCredentialRevokedAt: now });
+                  }
+                });
+              } catch (error) {
+                logger.warn("mqtt_credential_revocation_pending", { controllerId });
+                await store.runTransaction(async tx => {
+                  const ref = store.doc("controllers", controllerId);
+                  const current = await tx.get(ref);
+                  if (current.exists && current.data()?.mqttUsername === mqttUsername) {
+                    tx.update(ref, { mqttCredentialStatus: "revocation_pending" });
+                  }
+                });
+              }
+            }
+          }
           return json(publicOperation(result), 200, cors);
         }
       }
@@ -245,7 +439,31 @@ export default {
         await expireMainControllerUnpair({ store, operationId: row.id, now, serverTimestamp: now });
       }
 
-      logger.info("scheduled_unpair_sweep_completed", { pendingCount: pendingRows.length, expiredCount: expired.length });
+      stage = "mqtt_revocation_query";
+      const revocations = await fetchPendingMqttRevocations(store);
+      for (const row of revocations) {
+        const username = row.data.mqttUsername;
+        if (typeof username !== "string") continue;
+        try {
+          await revokeControllerMqttCredential(env, username);
+          await store.runTransaction(async tx => {
+            const ref = store.doc("controllers", row.id);
+            const current = await tx.get(ref);
+            if (current.exists && current.data()?.mqttUsername === username &&
+                current.data()?.mqttCredentialStatus === "revocation_pending") {
+              tx.update(ref, { mqttCredentialStatus: "revoked", mqttCredentialRevokedAt: now });
+            }
+          });
+        } catch {
+          logger.warn("mqtt_credential_revocation_retry_failed", { controllerId: row.id });
+        }
+      }
+
+      logger.info("scheduled_unpair_sweep_completed", {
+        pendingCount: pendingRows.length,
+        expiredCount: expired.length,
+        mqttRevocationCount: revocations.length,
+      });
     } catch (error) {
       logger.error("scheduled_unpair_sweep_failed", {
         stage,
@@ -254,6 +472,21 @@ export default {
     }
   },
 };
+
+async function fetchPendingMqttRevocations(
+  store: Pick<FirestoreRestStore, "query">,
+): Promise<Array<{ id: string; data: Record<string, unknown> }>> {
+  return store.query("controllers", {
+    where: {
+      fieldFilter: {
+        field: { fieldPath: "mqttCredentialStatus" },
+        op: "EQUAL",
+        value: { stringValue: "revocation_pending" },
+      },
+    },
+    limit: 100,
+  });
+}
 
 async function requireUser(request: Request, verifier: FirebaseIdTokenVerifier, auth: FirebaseAuthAdmin): Promise<FirebaseIdClaims> {
   const claims = await requireToken(request, verifier);

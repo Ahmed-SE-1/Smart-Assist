@@ -3,11 +3,13 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_reactive_ble/flutter_reactive_ble.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import '../models/user.dart';
+import 'iot_simulation_service.dart';
 import 'main_controller_worker_client.dart';
 
 /// Stable GATT contract shared with the future Main ESP32 firmware.
@@ -21,6 +23,27 @@ abstract final class MainControllerBleProtocol {
 
   static String encodeRequest(String token) =>
       jsonEncode({'v': protocolVersion, 'token': token});
+}
+
+class DeviceCommand {
+  const DeviceCommand({
+    required this.commandId,
+    required this.houseId,
+    required this.controllerId,
+    required this.roomId,
+    required this.nodeId,
+    required this.deviceId,
+    required this.channel,
+    required this.state,
+  });
+  final String commandId,
+      houseId,
+      controllerId,
+      roomId,
+      nodeId,
+      deviceId,
+      state;
+  final int channel;
 }
 
 final _mainControllerServiceUuid = Uuid.parse(
@@ -153,13 +176,18 @@ abstract interface class ControllerRegistryReader {
 
 class FirestoreControllerRegistryReader implements ControllerRegistryReader {
   FirestoreControllerRegistryReader({FirebaseFirestore? firestore})
-    : _firestore = firestore ?? FirebaseFirestore.instance;
+    : _firestore = firestore;
 
-  final FirebaseFirestore _firestore;
+  final FirebaseFirestore? _firestore;
+
+  FirebaseFirestore? get _db =>
+      _firestore ?? (Firebase.apps.isEmpty ? null : FirebaseFirestore.instance);
 
   @override
   Stream<ControllerRegistryState> watchHouse(String houseId) {
-    return _firestore.collection('houses').doc(houseId).snapshots().asyncMap((
+    final db = _db;
+    if (db == null) return const Stream.empty();
+    return db.collection('houses').doc(houseId).snapshots().asyncMap((
       houseDoc,
     ) async {
       final house = houseDoc.data();
@@ -176,7 +204,7 @@ class FirestoreControllerRegistryReader implements ControllerRegistryReader {
       final operation =
           operationId == null
               ? null
-              : (await _firestore
+              : (await db
                       .collection('controllerUnpairOperations')
                       .doc(operationId)
                       .get())
@@ -214,14 +242,18 @@ class FirestoreControllerRegistryReader implements ControllerRegistryReader {
 
   @override
   Future<Map<String, dynamic>?> getHouse(String houseId) async {
-    final snapshot = await _firestore.collection('houses').doc(houseId).get();
+    final db = _db;
+    if (db == null) return null;
+    final snapshot = await db.collection('houses').doc(houseId).get();
     return snapshot.data();
   }
 
   @override
   Future<Map<String, dynamic>?> getController(String controllerId) async {
+    final db = _db;
+    if (db == null) return null;
     final snapshot =
-        await _firestore.collection('controllers').doc(controllerId).get();
+        await db.collection('controllers').doc(controllerId).get();
     return snapshot.data();
   }
 
@@ -237,14 +269,16 @@ class FirestoreControllerRegistryReader implements ControllerRegistryReader {
 class FlutterReactiveMainControllerBleAdapter
     implements MainControllerBleAdapter {
   FlutterReactiveMainControllerBleAdapter({FlutterReactiveBle? ble})
-    : _ble = ble ?? FlutterReactiveBle();
+    : _ble = ble;
 
-  final FlutterReactiveBle _ble;
+  FlutterReactiveBle? _ble;
+
+  FlutterReactiveBle get _client => _ble ??= FlutterReactiveBle();
 
   @override
   Stream<MainControllerBleDevice> scanForControllers() async* {
     await _ensureReady();
-    yield* _ble
+    yield* _client
         .scanForDevices(
           withServices: [_mainControllerServiceUuid],
           scanMode: ScanMode.lowLatency,
@@ -268,7 +302,7 @@ class FlutterReactiveMainControllerBleAdapter
     final completer = Completer<void>();
     var wasConnected = false;
     late final StreamSubscription<ConnectionStateUpdate> subscription;
-    subscription = _ble
+    subscription = _client
         .connectToAdvertisingDevice(
           id: device.id,
           withServices: [_mainControllerServiceUuid],
@@ -322,7 +356,7 @@ class FlutterReactiveMainControllerBleAdapter
     try {
       await completer.future.timeout(timeout);
       return _FlutterReactiveMainControllerBleConnection(
-        ble: _ble,
+        ble: _client,
         deviceId: device.id,
         connectionSubscription: subscription,
       );
@@ -356,7 +390,7 @@ class FlutterReactiveMainControllerBleAdapter
       // rely only on the Bluetooth scan/connect permissions above.
       await Permission.locationWhenInUse.request();
     }
-    if (_ble.status != BleStatus.ready) {
+    if (_client.status != BleStatus.ready) {
       throw const MainControllerPairingException(
         'bluetooth-unavailable',
         'Turn on Bluetooth and allow nearby-device access.',
@@ -542,6 +576,83 @@ class ControllerPairingService {
       );
     }
     return MainControllerPairingSession(token: token, expiresAt: expiresAt);
+  }
+
+  Future<String?> pairedControllerId(String houseId) async {
+    final house = await _registry.getHouse(houseId);
+    final controllerId = house?['mainControllerId'];
+    return controllerId is String &&
+            RegExp(r'^CTRL_[a-f0-9]{12}$').hasMatch(controllerId)
+        ? controllerId
+        : null;
+  }
+
+  Future<CommandResult> sendRemoteDeviceCommand(
+    User user,
+    DeviceCommand command,
+  ) async {
+    final houseId = user.houseId?.trim();
+    if (!user.isApproved ||
+        houseId == null ||
+        houseId.isEmpty ||
+        houseId != command.houseId ||
+        (user.role == UserRole.member &&
+            !user.assignedRoomIds.contains(command.roomId))) {
+      return CommandResult(
+        success: false,
+        deviceId: command.deviceId,
+        roomId: command.roomId,
+        action: command.state,
+        method: 'worker',
+        timestamp: DateTime.now(),
+        message: 'Approved House and Room access is required.',
+      );
+    }
+    try {
+      final response = await _api.post('/v1/controller/commands', {
+        'commandId': command.commandId,
+        'houseId': command.houseId,
+        'controllerId': command.controllerId,
+        'roomId': command.roomId,
+        'nodeId': command.nodeId,
+        'deviceId': command.deviceId,
+        'channel': command.channel,
+        'state': command.state,
+      });
+      if (response['commandId'] != command.commandId ||
+          (response['status'] != 'queued' && response['status'] != 'unknown')) {
+        throw const MainControllerPairingException(
+          'invalid-command-response',
+          'The command service returned an invalid result.',
+        );
+      }
+      final queued = response['status'] == 'queued';
+      return CommandResult(
+        success: queued,
+        deviceId: command.deviceId,
+        roomId: command.roomId,
+        action: command.state,
+        method: queued ? 'worker_pending' : 'unknown',
+        timestamp: DateTime.now(),
+        message:
+            queued
+                ? 'MQTT command queued; relay state is unconfirmed.'
+                : 'Command outcome is unknown; it was not republished.',
+      );
+    } on WorkerApiException catch (error) {
+      return CommandResult(
+        success: false,
+        deviceId: command.deviceId,
+        roomId: command.roomId,
+        action: command.state,
+        method:
+            error.code == 'timeout' || error.code == 'network-error'
+                ? 'unknown'
+                : 'worker',
+        timestamp: DateTime.now(),
+        message: error.message,
+      );
+    }
   }
 
   Future<({String controllerId, String houseId})> pairWithController({
