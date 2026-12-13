@@ -1,6 +1,8 @@
 package com.example.smart_home
 
+import android.content.Context
 import android.content.pm.ApplicationInfo
+import android.net.wifi.WifiManager
 import android.util.Log
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -10,12 +12,14 @@ class MainActivity : FlutterActivity() {
 
     companion object {
         private const val CHANNEL = "com.example.smart_home/gesture_recognizer"
+        private const val MULTICAST_CHANNEL = "com.example.smart_home/multicast"
     }
 
     private var gestureHelper: GestureRecognizerHelper? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        configureMulticastChannel(flutterEngine)
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
             .setMethodCallHandler { call, result ->
@@ -83,9 +87,45 @@ class MainActivity : FlutterActivity() {
             }
     }
 
+    // Held only while the app resolves the Main Controller via mDNS; many
+    // Android devices drop multicast replies without it.
+    private var multicastLock: WifiManager.MulticastLock? = null
+
+    private fun configureMulticastChannel(flutterEngine: FlutterEngine) {
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, MULTICAST_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "acquire" -> {
+                        try {
+                            val lock = multicastLock ?: (applicationContext
+                                .getSystemService(Context.WIFI_SERVICE) as WifiManager)
+                                .createMulticastLock("smartassist-mdns")
+                                .also {
+                                    it.setReferenceCounted(false)
+                                    multicastLock = it
+                                }
+                            lock.acquire()
+                            result.success(true)
+                        } catch (error: Exception) {
+                            result.success(false)
+                        }
+                    }
+
+                    "release" -> {
+                        multicastLock?.let { if (it.isHeld) it.release() }
+                        result.success(null)
+                    }
+
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
     override fun onDestroy() {
         gestureHelper?.close()
         gestureHelper = null
+        multicastLock?.let { if (it.isHeld) it.release() }
+        multicastLock = null
         super.onDestroy()
     }
 }

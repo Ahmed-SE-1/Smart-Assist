@@ -619,24 +619,50 @@ class ControllerPairingService {
         'channel': command.channel,
         'state': command.state,
       });
+      // Worker lifecycle (see DeviceCommandService for the full flow):
+      // published/accepted = in flight, executed = Node confirmed,
+      // failed/timeout/unknown = not confirmed. 'queued' is the legacy name.
+      const knownStatuses = {
+        'queued',
+        'published',
+        'accepted',
+        'executed',
+        'failed',
+        'timeout',
+        'unknown',
+      };
+      final status = response['status'];
       if (response['commandId'] != command.commandId ||
-          (response['status'] != 'queued' && response['status'] != 'unknown')) {
+          !knownStatuses.contains(status)) {
         throw const MainControllerPairingException(
           'invalid-command-response',
           'The command service returned an invalid result.',
         );
       }
-      final queued = response['status'] == 'queued';
+      final inFlight =
+          status == 'queued' || status == 'published' || status == 'accepted';
+      final executed = status == 'executed';
       return CommandResult(
-        success: queued,
+        success: inFlight || executed,
         deviceId: command.deviceId,
         roomId: command.roomId,
         action: command.state,
-        method: queued ? 'worker_pending' : 'unknown',
+        method:
+            executed
+                ? 'worker'
+                : inFlight
+                ? 'worker_pending'
+                : status == 'failed'
+                ? 'worker'
+                : 'unknown',
         timestamp: DateTime.now(),
         message:
-            queued
-                ? 'MQTT command queued; relay state is unconfirmed.'
+            executed
+                ? 'Device confirmed the change.'
+                : inFlight
+                ? 'Command sent; relay state is unconfirmed until the device acknowledges.'
+                : status == 'failed'
+                ? 'The command failed. The device state is unchanged.'
                 : 'Command outcome is unknown; it was not republished.',
       );
     } on WorkerApiException catch (error) {
@@ -774,6 +800,41 @@ class ControllerPairingService {
       );
     }
     return operation;
+  }
+
+  /// Owner-only. `disable: false` rotates local keys (every phone grant is
+  /// invalidated and re-issued on next use) and re-enables local control.
+  /// `disable: true` revokes local control until the owner rotates again.
+  /// Returns the new local credential generation.
+  Future<int> setLocalControl(
+    User user,
+    String controllerId, {
+    required bool disable,
+  }) async {
+    final houseId = _approvedOwnerHouseId(user);
+    final response = await _apiCall(
+      () => _api.post(
+        disable
+            ? '/v1/controller/local-credentials/revoke'
+            : '/v1/controller/local-credentials/rotate',
+        {
+          'houseId': houseId,
+          'controllerId': controllerId,
+          if (disable) 'disable': true,
+        },
+      ),
+    );
+    final generation = response['localCredentialGeneration'];
+    if (response['controllerId'] != controllerId ||
+        response['houseId'] != houseId ||
+        generation is! int ||
+        response['status'] != (disable ? 'revoked' : 'active')) {
+      throw const MainControllerPairingException(
+        'invalid-local-control-response',
+        'The service returned an invalid local control result.',
+      );
+    }
+    return generation;
   }
 
   Future<MainControllerUnpairOperation> getUnpairOperation(

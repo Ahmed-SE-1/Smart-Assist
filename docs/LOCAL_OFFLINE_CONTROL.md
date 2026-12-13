@@ -1,17 +1,27 @@
 # Local and Offline Control Status
 
-See [LOCAL_REMOTE_CONTROL.md](LOCAL_REMOTE_CONTROL.md) for the implemented
-authenticated Worker command flow, the local control blocker, and acknowledgement
-limitations.
+Phase 3 implements authenticated local control in code. The full design,
+security rules, and limits are in
+[LOCAL_REMOTE_CONTROL.md](LOCAL_REMOTE_CONTROL.md) §4.
 
-Local Flutter-to-controller control is not available. The provisioning SoftAP
-is limited to provisioning, and the existing BLE pairing characteristic is not
-an encrypted or authenticated channel suitable for sending a long-lived control
-credential. The app must not expose its setup password or the controller's
-MQTT password as a workaround.
+Summary:
 
-The remote command route validates approved House access and the stored
-device/room/node mapping before Worker-to-EMQX publish. Its `queued` result is
-not a physical relay acknowledgement. The Main Controller currently has no
-correlated Node relay-state acknowledgement, and the repository contains no
-Node firmware. Hardware actuation and offline phone control remain unverified.
+- No long-term secret travels over BLE or the provisioning SoftAP. Controller
+  and user keys come from the Worker over TLS.
+- Each local request uses a fresh single-use controller challenge, AES-256-GCM
+  with the user's grant bound into the authenticated data, and an encrypted,
+  challenge-bound response.
+- Grants are House/Room scoped, expire after 7 days, and are invalidated by
+  rotation, owner revocation, or unpairing.
+- The app uses the local route only when enrolled and the controller answers
+  on the LAN; otherwise it uses the Worker. It never sends the same command
+  over both routes.
+
+Verification status: **UNVERIFIED.** No Flutter, Worker, host or firmware
+build/test was run in the Phase 3 code-only session, and nothing has run on
+ESP32 hardware. Offline control must not be claimed as working until the
+hardware checklist in
+[PHASE3_IMPLEMENTATION_STATUS.md](PHASE3_IMPLEMENTATION_STATUS.md) passes.
+Room Node firmware is not in this repository; until a Node sends the ACK in
+[NODE_ESPNOW_PROTOCOL.md](NODE_ESPNOW_PROTOCOL.md), commands end as `timeout`,
+not `executed`.

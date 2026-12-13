@@ -3,7 +3,7 @@ import type { Env, PairingSnapshot, PairingStore, PairingTransaction } from "./t
 import { GoogleAdminAuth } from "./google-auth.ts";
 
 type Value = Record<string, unknown>;
-interface Ref { collection: string; id: string; }
+interface Ref { collection?: string; id?: string; path?: string; }
 interface Write { update?: Value; delete?: string; updateMask?: { fieldPaths: string[] }; currentDocument?: { exists: boolean }; }
 
 function encode(value: unknown): Value {
@@ -34,9 +34,22 @@ function decode(value: Value | undefined): unknown {
 function decodeFields(fields: Record<string, Value> = {}): Value {
   return Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, decode(value)]));
 }
+/** Relative document path for a top-level `{collection,id}` or nested `{path}` reference. */
+function relativeDocPath(ref: Ref): string {
+  if (typeof ref.path === "string") return encodeDocumentPath(ref.path);
+  if (!ref.collection || !/^[A-Za-z0-9_-]{1,150}$/.test(ref.collection) || !ref.id || ref.id.includes("/")) throw new ApiError("invalid-argument", "Invalid Firestore document reference.");
+  return `${ref.collection}/${encodeURIComponent(ref.id)}`;
+}
+function encodeDocumentPath(documentPath: string): string {
+  const segments = documentPath.split("/");
+  if (segments.length < 2 || segments.length % 2 !== 0 ||
+    segments.some(segment => !/^[A-Za-z0-9_-]{1,150}$/.test(segment))) {
+    throw new ApiError("invalid-argument", "Invalid Firestore document path.");
+  }
+  return segments.map((segment, index) => index % 2 === 0 ? segment : encodeURIComponent(segment)).join("/");
+}
 function refName(projectId: string, ref: Ref): string {
-  if (!/^[A-Za-z0-9_-]{1,150}$/.test(ref.collection) || !ref.id || ref.id.includes("/")) throw new ApiError("invalid-argument", "Invalid Firestore document reference.");
-  return `projects/${projectId}/databases/(default)/documents/${ref.collection}/${encodeURIComponent(ref.id)}`;
+  return `projects/${projectId}/databases/(default)/documents/${relativeDocPath(ref)}`;
 }
 
 export class FirestoreRestStore implements PairingStore {
@@ -55,21 +68,16 @@ export class FirestoreRestStore implements PairingStore {
   }
 
   async getPath(documentPath: string): Promise<Value | undefined> {
-    const segments = documentPath.split("/");
-    if (segments.length < 2 || segments.length % 2 !== 0 ||
-      segments.some((segment, index) => !/^[A-Za-z0-9_-]{1,150}$/.test(segment) ||
-        (index % 2 === 0 && segment.includes("%")))) {
-      throw new ApiError("invalid-argument", "Invalid Firestore document path.");
-    }
-    const encoded = segments.map((segment, index) => index % 2 === 0 ? segment : encodeURIComponent(segment)).join("/");
-    const response = await this.request(`${this.root}/${encoded}`);
+    const response = await this.request(`${this.root}/${encodeDocumentPath(documentPath)}`);
     if (response.status === 404) return undefined;
     if (!response.ok) throw await firestoreError(response);
     return decodeFields(((await firestoreJson(response)) as Value).fields as Record<string, Value>);
   }
 
-  async query(collection: string, structuredQuery: Record<string, unknown>): Promise<Array<{ id: string; data: Value }>> {
-    const response = await this.request(`${this.root}:runQuery`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ structuredQuery: { ...structuredQuery, from: [{ collectionId: collection }] } }) });
+  /** Runs a query on a top-level collection, or a subcollection of `parentPath`. */
+  async query(collection: string, structuredQuery: Record<string, unknown>, parentPath?: string): Promise<Array<{ id: string; data: Value }>> {
+    const parent = parentPath === undefined ? this.root : `${this.root}/${encodeDocumentPath(parentPath)}`;
+    const response = await this.request(`${parent}:runQuery`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ structuredQuery: { ...structuredQuery, from: [{ collectionId: collection }] } }) });
     if (!response.ok) throw await firestoreError(response);
     const rows = await firestoreJson(response) as Array<{ document?: { name: string; fields?: Record<string, Value> } }>;
     return rows.flatMap(row => row.document ? [{ id: row.document.name.split("/").pop()!, data: decodeFields(row.document.fields) }] : []);
@@ -84,7 +92,7 @@ export class FirestoreRestStore implements PairingStore {
       const tx: PairingTransaction = {
         get: async raw => {
           const ref = raw as Ref;
-          const response = await this.request(`${this.root}/${ref.collection}/${encodeURIComponent(ref.id)}?transaction=${encodeURIComponent(transactionId)}`);
+          const response = await this.request(`${this.root}/${relativeDocPath(ref)}?transaction=${encodeURIComponent(transactionId)}`);
           if (response.status === 404) return snapshot(false);
           if (!response.ok) throw await firestoreError(response);
           const data = await firestoreJson(response) as { fields?: Record<string, Value> };

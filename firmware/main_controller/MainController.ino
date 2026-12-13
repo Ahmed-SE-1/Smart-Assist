@@ -13,7 +13,9 @@
 #include <HTTPClient.h>
 #include <Preferences.h>
 #include <mbedtls/md.h>
+#include <ESPmDNS.h>
 #include <time.h>
+#include "local_control_engine.hpp"
 
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
@@ -33,6 +35,8 @@ const char* WORKER_RECOVER_PATH = "/v1/controller/credentials/recover";
 const char* WORKER_IDENTITY_MIGRATE_PATH = "/v1/controller/identity/migrate";
 const char* WORKER_READINESS_PATH = "/v1/controller/readiness";
 const char* WORKER_OPERATION_POLL_PATH = "/v1/controller/operations/poll";
+const char* WORKER_LOCAL_CREDENTIALS_PATH = "/v1/controller/local-credentials";
+const char* WORKER_COMMAND_RESULTS_PATH = "/v1/controller/command-results";
 constexpr uint32_t CONTROLLER_POLL_INTERVAL_MS = 10000;
 constexpr uint32_t READINESS_RETRY_INTERVAL_MS = 15000;
 const char* FIREBASE_SIGN_IN_URL_PREFIX =
@@ -604,6 +608,603 @@ void retryControllerReadiness() {
   reportControllerReadiness();
 }
 
+// ---------- Command engine, Node acknowledgements and outcome reporting ----------
+//
+// One CommandEngine validates, de-duplicates and correlates every relay
+// command, whichever route (MQTT from the Worker, or the authenticated local
+// endpoint) delivered it. Nothing is reported as executed until the Node
+// returns an "ACK:" frame for the same command ID, Node and channel.
+
+smartassist::CommandEngine commandEngine;
+smartassist::ControllerLocalConfig localConfig;
+smartassist::LocalControlProtocolHandler localHandler(localConfig, commandEngine);
+
+constexpr uint16_t LOCAL_CONTROL_PORT = 8443;
+constexpr size_t LOCAL_FRAME_MAX_BYTES = 2048;
+constexpr uint32_t LOCAL_READ_TIMEOUT_MS = 2000;
+WiFiServer localControlServer(LOCAL_CONTROL_PORT);
+bool localServerStarted = false;
+bool localMdnsStarted = false;
+int localMdnsGeneration = 0;
+bool localCredentialRefreshNeeded = true;
+bool localControlRevoked = false;  // backend policy; cleared when it reports "active"
+uint32_t nextLocalCredentialAttemptMs = 0;
+uint32_t localWindowStartMs = 0;
+uint16_t localFramesInWindow = 0;
+uint16_t localAuthFailuresInWindow = 0;
+uint32_t localLockoutUntilMs = 0;
+int64_t utcFloorSeconds = 0;
+uint32_t utcFloorSetAtMs = 0;
+uint32_t nextUtcFloorPersistMs = 0;
+
+enum NodeFrameKind : uint8_t { NODE_FRAME_TX = 1, NODE_FRAME_ACK = 2, NODE_FRAME_PIR = 3 };
+struct NodeFrameMessage {
+  uint8_t node;  // 1 = ROOM1_NODE, 2 = ROOM2_NODE
+  uint8_t kind;
+  uint8_t length;
+  char payload[200];
+};
+QueueHandle_t nodeFrameQueue = nullptr;
+
+struct PendingCommandReport {
+  std::string commandId;
+  std::string nodeId;
+  int channel = -1;
+  std::string status;
+  std::string confirmedState;
+  std::string errorCode;
+  uint8_t attempts = 0;
+};
+struct PendingStateReport {
+  std::string nodeId;
+  int channel = -1;
+  std::string state;
+  std::string cause;
+  uint8_t attempts = 0;
+};
+std::vector<PendingCommandReport> pendingCommandReports;
+std::vector<PendingStateReport> pendingStateReports;
+uint32_t nextReportFlushMs = 0;
+uint8_t reportBackoffShift = 0;
+constexpr size_t MAX_PENDING_REPORTS = 16;
+
+const char* nodeIdForIndex(uint8_t node) {
+  return node == 1 ? "ROOM1_NODE" : (node == 2 ? "ROOM2_NODE" : "");
+}
+
+uint8_t* macForNodeId(const std::string& nodeId) {
+  if (nodeId == "ROOM1_NODE") return NODE1_MAC;
+  if (nodeId == "ROOM2_NODE") return NODE2_MAC;
+  return nullptr;
+}
+
+bool espNowSendToNode(const std::string& nodeId, const uint8_t* data, size_t length) {
+  uint8_t* mac = macForNodeId(nodeId);
+  if (!espNowReady || mac == nullptr || data == nullptr || length == 0 || length > 250) {
+    return false;
+  }
+  const esp_err_t result = esp_now_send(mac, data, length);
+  if (result != ESP_OK) {
+    Serial.printf("ESP-NOW send to %s failed (%d).\n", nodeId.c_str(), static_cast<int>(result));
+    return false;
+  }
+  Serial.printf("Command forwarded to %s; awaiting Node acknowledgement.\n", nodeId.c_str());
+  return true;
+}
+
+bool isTerminalReportStatus(const std::string& status) {
+  return status == "executed" || status == "failed" || status == "timeout";
+}
+
+void enqueueCommandReport(const std::string& commandId, const std::string& nodeId,
+                          int channel, const std::string& status,
+                          const std::string& confirmedState, const std::string& errorCode) {
+  if (houseId.isEmpty()) return;
+  for (auto& existing : pendingCommandReports) {
+    if (existing.commandId != commandId) continue;
+    // Never downgrade a final outcome to "accepted"; a late execution wins over timeout.
+    if (status == "accepted" && isTerminalReportStatus(existing.status)) return;
+    if (existing.status == "executed" || existing.status == "failed") return;
+    existing.status = status;
+    existing.confirmedState = confirmedState;
+    existing.errorCode = errorCode;
+    return;
+  }
+  if (pendingCommandReports.size() >= MAX_PENDING_REPORTS) {
+    pendingCommandReports.erase(pendingCommandReports.begin());
+  }
+  PendingCommandReport report;
+  report.commandId = commandId;
+  report.nodeId = nodeId;
+  report.channel = channel;
+  report.status = status;
+  report.confirmedState = confirmedState;
+  report.errorCode = errorCode;
+  pendingCommandReports.push_back(report);
+  // Coalesce accepted+executed into one HTTPS request when the Node is fast.
+  const uint32_t flushAt = millis() + 300;
+  if (static_cast<int32_t>(nextReportFlushMs - flushAt) < 0 || pendingCommandReports.size() == 1) {
+    nextReportFlushMs = flushAt;
+  }
+}
+
+void enqueueStateReport(const std::string& nodeId, int channel, const std::string& state,
+                        const std::string& cause) {
+  if (houseId.isEmpty() || (channel != 1 && channel != 2) ||
+      (state != "ON" && state != "OFF")) return;
+  for (auto& existing : pendingStateReports) {
+    if (existing.nodeId == nodeId && existing.channel == channel) {
+      existing.state = state;  // only the latest observed state matters
+      existing.cause = cause;
+      return;
+    }
+  }
+  if (pendingStateReports.size() >= 8) pendingStateReports.erase(pendingStateReports.begin());
+  PendingStateReport report;
+  report.nodeId = nodeId;
+  report.channel = channel;
+  report.state = state;
+  report.cause = cause;
+  pendingStateReports.push_back(report);
+  if (static_cast<int32_t>(millis() - nextReportFlushMs) >= 0) nextReportFlushMs = millis() + 300;
+}
+
+void publishRelayEvent(const std::string& nodeId, const std::string& jsonPayload) {
+  // Optional diagnostic copy on the House event topic (allowed by the ACL).
+  if (!mqttClient.connected() || houseId.isEmpty() || !unpairPhase.isEmpty()) return;
+  const String topic = "smartassist/" + houseId + "/" + String(nodeId.c_str()) + "/events";
+  mqttClient.publish(topic.c_str(), jsonPayload.c_str());
+}
+
+void processFinalizedCommands() {
+  for (const auto& done : commandEngine.drainFinalized()) {
+    const bool executed = done.status == smartassist::CommandStatus::kExecuted;
+    if (done.source == "mqtt") {
+      enqueueCommandReport(done.commandId, done.nodeId, done.channel,
+                           smartassist::workerStatusName(done.status),
+                           executed ? done.confirmedState : "", done.errorCode);
+    } else if (executed) {
+      // Local commands have no Worker record; report the confirmed relay state.
+      if (done.channel == 0) {
+        enqueueStateReport(done.nodeId, 1, done.confirmedState, "local");
+        enqueueStateReport(done.nodeId, 2, done.confirmedState, "local");
+      } else {
+        enqueueStateReport(done.nodeId, done.channel, done.confirmedState, "local");
+      }
+    }
+  }
+}
+
+void handlePirStateFrame(const std::string& nodeId, const char* payload, size_t length) {
+  StaticJsonDocument<256> event;
+  if (deserializeJson(event, payload, length) || event["sensor"] != "PIR" ||
+      event["device"] != "light") return;
+  const String name = event["event"].as<String>();
+  const String state = event["state"].as<String>();
+  if ((name == "motion" && state == "ON") || (name == "motion_timeout" && state == "OFF")) {
+    enqueueStateReport(nodeId, 2, state.c_str(), "pir");
+  }
+}
+
+void processNodeFrames() {
+  if (nodeFrameQueue == nullptr) return;
+  NodeFrameMessage frame = {};
+  for (int i = 0; i < 8 && xQueueReceive(nodeFrameQueue, &frame, 0) == pdTRUE; ++i) {
+    const std::string nodeId = nodeIdForIndex(frame.node);
+    if (nodeId.empty()) continue;
+    const size_t length = frame.length < sizeof(frame.payload) ? frame.length : sizeof(frame.payload) - 1;
+    if (frame.kind == NODE_FRAME_TX) {
+      commandEngine.onEspNowTxResult(nodeId, frame.payload[0] == 1, millis());
+    } else if (frame.kind == NODE_FRAME_ACK) {
+      if (!commandEngine.onNodeAckJson(nodeId, frame.payload, length, millis(), publishRelayEvent)) {
+        Serial.println("Node acknowledgement did not match a pending command; ignored.");
+      }
+    } else if (frame.kind == NODE_FRAME_PIR) {
+      handlePirStateFrame(nodeId, frame.payload, length);
+    }
+  }
+  commandEngine.pollTimeouts(millis());
+  processFinalizedCommands();
+}
+
+void flushCommandReports() {
+  if ((pendingCommandReports.empty() && pendingStateReports.empty()) ||
+      static_cast<int32_t>(millis() - nextReportFlushMs) < 0) return;
+  if (houseId.isEmpty() || controllerId.isEmpty() || !unpairPhase.isEmpty() ||
+      WiFi.status() != WL_CONNECTED) {
+    nextReportFlushMs = millis() + 5000;
+    return;
+  }
+  if (!refreshFirebaseIdToken()) {
+    nextReportFlushMs = millis() + 10000;
+    return;
+  }
+  DynamicJsonDocument request(3072);
+  request["controllerId"] = controllerId;
+  JsonArray results = request.createNestedArray("results");
+  JsonArray states = request.createNestedArray("states");
+  const size_t resultCount = std::min<size_t>(pendingCommandReports.size(), 8);
+  const size_t stateCount = std::min<size_t>(pendingStateReports.size(), 8);
+  for (size_t i = 0; i < resultCount; ++i) {
+    const auto& r = pendingCommandReports[i];
+    JsonObject item = results.createNestedObject();
+    item["commandId"] = r.commandId.c_str();
+    item["status"] = r.status.c_str();
+    item["nodeId"] = r.nodeId.c_str();
+    item["channel"] = r.channel;
+    if (!r.confirmedState.empty()) item["confirmedState"] = r.confirmedState.c_str();
+    if (!r.errorCode.empty()) item["errorCode"] = r.errorCode.c_str();
+  }
+  for (size_t i = 0; i < stateCount; ++i) {
+    const auto& s = pendingStateReports[i];
+    JsonObject item = states.createNestedObject();
+    item["nodeId"] = s.nodeId.c_str();
+    item["channel"] = s.channel;
+    item["state"] = s.state.c_str();
+    item["cause"] = s.cause.c_str();
+  }
+  DynamicJsonDocument response(1536);
+  if (workerPost(WORKER_COMMAND_RESULTS_PATH, request, firebaseIdToken, response)) {
+    pendingCommandReports.erase(pendingCommandReports.begin(),
+                                pendingCommandReports.begin() + resultCount);
+    pendingStateReports.erase(pendingStateReports.begin(),
+                              pendingStateReports.begin() + stateCount);
+    reportBackoffShift = 0;
+    nextReportFlushMs = millis() + 50;
+    return;
+  }
+  // Bounded retries; the Worker derives TIMEOUT for anything never reported.
+  for (size_t i = 0; i < resultCount; ++i) pendingCommandReports[i].attempts++;
+  for (size_t i = 0; i < stateCount; ++i) pendingStateReports[i].attempts++;
+  pendingCommandReports.erase(
+      std::remove_if(pendingCommandReports.begin(), pendingCommandReports.end(),
+                     [](const PendingCommandReport& r) { return r.attempts >= 6; }),
+      pendingCommandReports.end());
+  pendingStateReports.erase(
+      std::remove_if(pendingStateReports.begin(), pendingStateReports.end(),
+                     [](const PendingStateReport& s) { return s.attempts >= 6; }),
+      pendingStateReports.end());
+  if (reportBackoffShift < 5) reportBackoffShift++;
+  nextReportFlushMs = millis() + (2000UL << reportBackoffShift);
+}
+
+// Submits a remote (MQTT) command through the shared engine and records the
+// immediate outcome. Returns 1 when forwarded, 2 for a duplicate, 0 on failure.
+int dispatchRemoteCommand(const char* nodeId, const byte* payload, unsigned int length) {
+  StaticJsonDocument<192> request;
+  if (payload == nullptr || length == 0 || length > 250 ||
+      deserializeJson(request, payload, length) ||
+      !request["cmdId"].is<const char*>() ||
+      !request["channel"].is<int>() ||
+      !request["state"].is<const char*>()) return 0;
+  const std::string commandId = request["cmdId"].as<const char*>();
+  const int channel = request["channel"].as<int>();
+  const std::string state = request["state"].as<const char*>();
+  const auto outcome = commandEngine.submit("mqtt", nodeId, commandId, channel, state,
+                                            millis(), espNowSendToNode);
+  switch (outcome.status) {
+    case smartassist::CommandStatus::kDuplicate:
+      Serial.println("Duplicate command ID ignored; not forwarded again.");
+      return 2;
+    case smartassist::CommandStatus::kForwarding:
+      enqueueCommandReport(commandId, nodeId, channel, "accepted", "", "");
+      return 1;
+    default:
+      if (smartassist::isSafeIdentifier(commandId, 32, 64)) {
+        enqueueCommandReport(commandId, nodeId, channel, "failed", "",
+                             outcome.errorCode.empty() ? "controller-rejected" : outcome.errorCode);
+      }
+      return 0;
+  }
+}
+
+// ---------- Local control credential lifecycle ----------
+
+int64_t effectiveUtcSeconds() {
+  const time_t now = time(nullptr);
+  if (now >= 1700000000) {
+    utcFloorSeconds = static_cast<int64_t>(now);
+    utcFloorSetAtMs = millis();
+    if (preferencesReady && static_cast<int32_t>(millis() - nextUtcFloorPersistMs) >= 0) {
+      // Non-secret monotonic floor so grant expiry still works after an
+      // offline reboot. It can only under-estimate time by the power-off gap.
+      preferences.putLong64("utc_floor", utcFloorSeconds);
+      nextUtcFloorPersistMs = millis() + 10UL * 60UL * 1000UL;
+    }
+    return utcFloorSeconds;
+  }
+  if (utcFloorSeconds <= 0) return 0;
+  return utcFloorSeconds + static_cast<int64_t>((millis() - utcFloorSetAtMs) / 1000UL);
+}
+
+void stopLocalDiscovery() {
+  if (localMdnsStarted) {
+    MDNS.end();
+    localMdnsStarted = false;
+  }
+}
+
+void clearLocalControl(bool persist) {
+  memset(localConfig.controllerKey, 0, sizeof(localConfig.controllerKey));
+  localConfig.hasKey = false;
+  localConfig.enabled = false;
+  localConfig.localGeneration = 0;
+  localHandler.resetChallenges();
+  stopLocalDiscovery();
+  if (persist && preferencesReady) {
+    preferences.remove("local_key");
+    preferences.remove("local_gen");
+    preferences.remove("local_min_iat");
+    preferences.remove("local_house");
+  }
+}
+
+void loadLocalControlState() {
+  if (preferencesReady) {
+    utcFloorSeconds = preferences.getLong64("utc_floor", 0);
+    utcFloorSetAtMs = millis();
+  }
+#if CONFIG_SMARTASSIST_DEVELOPMENT_MODE
+  // Development Mode keeps the local control key RAM-only.
+  clearLocalControl(false);
+#else
+  if (!PROTECTED_NVS_AVAILABLE || !preferencesReady || houseId.isEmpty() ||
+      !unpairPhase.isEmpty() ||
+      preferences.getString("local_house", "") != houseId) {
+    clearLocalControl(preferencesReady && PROTECTED_NVS_AVAILABLE);
+    return;
+  }
+  uint8_t key[32] = {};
+  const int generation = preferences.getInt("local_gen", 0);
+  if (preferences.getBytes("local_key", key, sizeof(key)) != sizeof(key) || generation <= 0) {
+    memset(key, 0, sizeof(key));
+    clearLocalControl(true);
+    return;
+  }
+  memcpy(localConfig.controllerKey, key, sizeof(key));
+  memset(key, 0, sizeof(key));
+  localConfig.localGeneration = generation;
+  localConfig.minIssuedAt = preferences.getLong64("local_min_iat", 0);
+  localConfig.houseId = houseId.c_str();
+  localConfig.controllerId = controllerId.c_str();
+  localConfig.hasKey = true;
+  localConfig.enabled = true;
+  Serial.println("Local control credential restored from encrypted NVS.");
+#endif
+}
+
+bool provisionLocalCredentials() {
+  if (houseId.isEmpty() || controllerId.isEmpty() || credentialGeneration <= 0 ||
+      !unpairPhase.isEmpty() || !refreshFirebaseIdToken()) return false;
+#if !CONFIG_SMARTASSIST_DEVELOPMENT_MODE
+  if (!PROTECTED_NVS_AVAILABLE || !NVS_ENCRYPTION_AVAILABLE || !preferencesReady) return false;
+#endif
+  StaticJsonDocument<160> request;
+  request["controllerId"] = controllerId;
+  DynamicJsonDocument response(768);
+  if (!workerPost(WORKER_LOCAL_CREDENTIALS_PATH, request, firebaseIdToken, response)) {
+    Serial.println("Local control credential issuance is pending.");
+    return false;
+  }
+  std::vector<uint8_t> key;
+  const bool valid =
+      response["houseId"] == houseId && response["controllerId"] == controllerId &&
+      response["localCredentialGeneration"].is<int>() &&
+      response["localCredentialGeneration"].as<int>() >= 1 &&
+      response["minIssuedAt"].is<int64_t>() && response["minIssuedAt"].as<int64_t>() >= 0 &&
+      response["localSecret"].is<const char*>() &&
+      smartassist::base64UrlDecode(response["localSecret"].as<const char*>(), key) &&
+      key.size() == 32;
+  if (!valid) {
+    std::fill(key.begin(), key.end(), 0);
+    response.clear();
+    Serial.println("Local control credential response validation failed.");
+    return false;
+  }
+  const int generation = response["localCredentialGeneration"].as<int>();
+  const int64_t minIssuedAt = response["minIssuedAt"].as<int64_t>();
+  response.clear();
+#if !CONFIG_SMARTASSIST_DEVELOPMENT_MODE
+  if (preferences.putBytes("local_key", key.data(), key.size()) != key.size() ||
+      preferences.putInt("local_gen", generation) == 0 ||
+      preferences.putLong64("local_min_iat", minIssuedAt) == 0 ||
+      preferences.putString("local_house", houseId) != houseId.length()) {
+    std::fill(key.begin(), key.end(), 0);
+    clearLocalControl(true);
+    Serial.println("Protected local credential persistence failed.");
+    return false;
+  }
+#endif
+  memcpy(localConfig.controllerKey, key.data(), 32);
+  std::fill(key.begin(), key.end(), 0);
+  localConfig.localGeneration = generation;
+  localConfig.minIssuedAt = minIssuedAt;
+  localConfig.houseId = houseId.c_str();
+  localConfig.controllerId = controllerId.c_str();
+  localConfig.hasKey = true;
+  localConfig.enabled = true;
+  localHandler.resetChallenges();
+  localCredentialRefreshNeeded = false;
+  Serial.printf("Local control credential generation %d is active.\n", generation);
+  return true;
+}
+
+void retryLocalCredentialProvisioning() {
+  if ((localConfig.hasKey && !localCredentialRefreshNeeded) || localControlRevoked) return;
+  if (houseId.isEmpty() || !unpairPhase.isEmpty() || WiFi.status() != WL_CONNECTED ||
+      static_cast<int32_t>(millis() - nextLocalCredentialAttemptMs) < 0) return;
+  nextLocalCredentialAttemptMs = millis() + 60000;
+  provisionLocalCredentials();
+}
+
+// Applies the Worker's authoritative local-control policy (poll response or
+// MQTT control message). Rotation and revocation invalidate every old grant.
+void applyLocalControlPolicy(const String& status, int generation, int64_t minIssuedAt) {
+  if (status == "revoked") {
+    if (localConfig.hasKey) Serial.println("Local control revoked by the House owner/backend.");
+    clearLocalControl(true);
+    localCredentialRefreshNeeded = false;
+    localControlRevoked = true;
+    return;
+  }
+  if (status != "active" || generation <= 0) return;
+  localControlRevoked = false;
+  if (generation != localConfig.localGeneration || !localConfig.hasKey) {
+    if (localConfig.hasKey) Serial.println("Local control credential rotated; refreshing.");
+    clearLocalControl(true);
+    localCredentialRefreshNeeded = true;
+    nextLocalCredentialAttemptMs = millis();
+    return;
+  }
+  if (minIssuedAt > localConfig.minIssuedAt) {
+    localConfig.minIssuedAt = minIssuedAt;
+#if !CONFIG_SMARTASSIST_DEVELOPMENT_MODE
+    if (preferencesReady && PROTECTED_NVS_AVAILABLE) preferences.putLong64("local_min_iat", minIssuedAt);
+#endif
+  }
+}
+
+bool handleLocalControlMessage(JsonDocument& message) {
+  if (message["type"] != "local_control") return false;
+  if (message["houseId"] != houseId || message["controllerId"] != controllerId ||
+      !message["action"].is<const char*>() || !message["localGeneration"].is<int>()) {
+    Serial.println("Local control message validation failed.");
+    return true;
+  }
+  const String action = message["action"].as<String>();
+  const int64_t minIssuedAt = message["minIssuedAt"].is<int64_t>() ? message["minIssuedAt"].as<int64_t>() : 0;
+  applyLocalControlPolicy(action == "revoke" ? "revoked" : "active",
+                          message["localGeneration"].as<int>(), minIssuedAt);
+  return true;
+}
+
+// ---------- Authenticated local endpoint (newline-framed JSON over TCP) ----------
+
+void sendLocalReply(WiFiClient& client, const std::string& body) {
+  client.print(body.c_str());
+  client.print('\n');
+  client.flush();
+  client.stop();
+}
+
+bool localResponseIsAuthFailure(const std::string& response) {
+  return response.find("\"unauthorized\"") != std::string::npos ||
+         response.find("\"replay-detected\"") != std::string::npos ||
+         response.find("\"expired-credential\"") != std::string::npos ||
+         response.find("\"permission-denied\"") != std::string::npos;
+}
+
+void serviceLocalDiscovery() {
+  const bool shouldAdvertise = localConfig.enabled && localConfig.hasKey &&
+                               WiFi.status() == WL_CONNECTED && unpairPhase.isEmpty();
+  if (!shouldAdvertise) {
+    stopLocalDiscovery();
+    return;
+  }
+  if (localMdnsStarted && localMdnsGeneration == localConfig.localGeneration) return;
+  stopLocalDiscovery();
+  String hostname = "smartassist-" + controllerId.substring(5);
+  hostname.toLowerCase();
+  if (!MDNS.begin(hostname.c_str())) {
+    Serial.println("mDNS responder start failed; app will use its cached address.");
+    return;
+  }
+  MDNS.addService("smartassist", "tcp", LOCAL_CONTROL_PORT);
+  // Non-secret routing hints only.
+  MDNS.addServiceTxt("smartassist", "tcp", "cid", controllerId.c_str());
+  MDNS.addServiceTxt("smartassist", "tcp", "gen", String(localConfig.localGeneration).c_str());
+  MDNS.addServiceTxt("smartassist", "tcp", "v", "1");
+  localMdnsStarted = true;
+  localMdnsGeneration = localConfig.localGeneration;
+  Serial.printf("Local control advertised as %s.local:%u\n", hostname.c_str(), LOCAL_CONTROL_PORT);
+}
+
+void serviceLocalControl() {
+  if (WiFi.status() != WL_CONNECTED) {
+    stopLocalDiscovery();
+    return;
+  }
+  if (!localServerStarted) {
+    localControlServer.begin();
+    localControlServer.setNoDelay(true);
+    localServerStarted = true;
+  }
+  serviceLocalDiscovery();
+  WiFiClient client = localControlServer.accept();
+  if (!client) return;
+  // Only the home network (station interface) may reach the endpoint, never
+  // the provisioning SoftAP.
+  if (!(client.localIP() == WiFi.localIP())) {
+    client.stop();
+    return;
+  }
+  const uint32_t now = millis();
+  if (static_cast<uint32_t>(now - localWindowStartMs) > 60000) {
+    localWindowStartMs = now;
+    localFramesInWindow = 0;
+    localAuthFailuresInWindow = 0;
+  }
+  if (static_cast<int32_t>(now - localLockoutUntilMs) < 0 || ++localFramesInWindow > 120) {
+    sendLocalReply(client, "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"resource-exhausted\","
+                           "\"message\":\"Too many local requests. Wait and retry.\"}}");
+    return;
+  }
+  std::string frame;
+  frame.reserve(512);
+  bool complete = false;
+  const uint32_t startedAt = millis();
+  while (client.connected() && static_cast<uint32_t>(millis() - startedAt) < LOCAL_READ_TIMEOUT_MS &&
+         !complete && frame.size() <= LOCAL_FRAME_MAX_BYTES) {
+    while (client.available() > 0) {
+      const int c = client.read();
+      if (c < 0) break;
+      if (c == '\n') {
+        complete = true;
+        break;
+      }
+      frame.push_back(static_cast<char>(c));
+      if (frame.size() > LOCAL_FRAME_MAX_BYTES) break;
+    }
+    if (!complete) delay(2);
+  }
+  if (!complete) {
+    sendLocalReply(client, "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"invalid-argument\","
+                           "\"message\":\"Incomplete or oversized local frame.\"}}");
+    return;
+  }
+
+  localConfig.houseId = houseId.c_str();
+  localConfig.controllerId = controllerId.c_str();
+  localConfig.wifiConnected = WiFi.status() == WL_CONNECTED;
+  localConfig.mqttConnected = mqttClient.connected();
+  if (!unpairPhase.isEmpty()) localConfig.enabled = false;
+
+  smartassist::LocalControlProtocolHandler::RequestContext ctx;
+  ctx.nowMs = millis();
+  ctx.effectiveUtcSeconds = effectiveUtcSeconds();
+  ctx.rng = [](uint8_t* buffer, size_t length) { esp_fill_random(buffer, length); };
+  ctx.espNowSend = espNowSendToNode;
+  ctx.pumpWait = []() {
+    // Wait (bounded) for the Node acknowledgement so the reply carries the
+    // real outcome; other commands' outcomes are processed meanwhile.
+    const uint32_t waitStarted = millis();
+    while (commandEngine.hasActivePending() &&
+           static_cast<uint32_t>(millis() - waitStarted) <
+               smartassist::CommandEngine::kAckTimeoutMs + 100) {
+      processNodeFrames();
+      delay(5);
+    }
+    processNodeFrames();
+  };
+  const std::string response = localHandler.handleFrame(frame, ctx);
+  std::fill(frame.begin(), frame.end(), '\0');
+  if (localResponseIsAuthFailure(response) && ++localAuthFailuresInWindow >= 10) {
+    localLockoutUntilMs = millis() + 60000;
+    Serial.println("Local control locked for 60 s after repeated authentication failures.");
+  }
+  sendLocalReply(client, response);
+}
+
 bool persistPairing(const String& newHouseId, const String& newControllerId,
                     const String& newRefreshToken, int newGeneration) {
 #if CONFIG_SMARTASSIST_DEVELOPMENT_MODE
@@ -959,7 +1560,11 @@ bool acknowledgeUnpair(bool completed) {
 void receiveUnpairControl(const byte* payload, unsigned int length) {
   if (payload == nullptr || length == 0 || length >= 384) return;
   DynamicJsonDocument message(768);
-  if (deserializeJson(message, payload, length) || message["v"] != 1 ||
+  if (!deserializeJson(message, payload, length) && message["v"] == 1 &&
+      handleLocalControlMessage(message)) {
+    return;
+  }
+  if (message["v"] != 1 ||
       message["type"] != "unpair" || !message["phase"].is<const char*>() ||
       !message["operationId"].is<const char*>() ||
       !message["houseId"].is<const char*>() ||
@@ -1002,6 +1607,11 @@ void receiveUnpairControl(const byte* payload, unsigned int length) {
       if (mqttClient.connected() && !commandTopic.isEmpty()) {
         mqttClient.unsubscribe(commandTopic.c_str());
       }
+      // Stop local control and pending House reports as soon as unpair is durable.
+      clearLocalControl(true);
+      localCredentialRefreshNeeded = false;
+      pendingCommandReports.clear();
+      pendingStateReports.clear();
     } else if (opId != unpairOperationId || requestedHouse != pendingUnpairHouseId ||
                (unpairPhase != "prepared" && unpairPhase != "commit")) {
       Serial.println("Conflicting prepare operation ignored.");
@@ -1024,6 +1634,8 @@ void receiveUnpairControl(const byte* payload, unsigned int length) {
       // Preserve the House only as pending operation routing metadata.
       preferences.remove("house_id");
       houseId = "";
+      clearLocalControl(true);
+      localCredentialRefreshNeeded = false;
       if (mqttClient.connected() && !commandTopic.isEmpty()) {
         mqttClient.unsubscribe(commandTopic.c_str());
       }
@@ -1218,6 +1830,14 @@ void pollControllerOperations() {
     Serial.println("Controller operation poll failed; it will retry.");
     return;
   }
+  JsonObject localControl = response["localControl"].as<JsonObject>();
+  if (!localControl.isNull() && localControl["status"].is<const char*>() &&
+      localControl["localGeneration"].is<int>()) {
+    applyLocalControlPolicy(localControl["status"].as<String>(),
+                            localControl["localGeneration"].as<int>(),
+                            localControl["minIssuedAt"].is<int64_t>()
+                                ? localControl["minIssuedAt"].as<int64_t>() : 0);
+  }
   if (response["operation"].isNull()) return;
   JsonObject operation = response["operation"].as<JsonObject>();
   if (operation.isNull() || operation["v"] != 1 || operation["type"] != "unpair" ||
@@ -1245,6 +1865,39 @@ void pollControllerOperations() {
 
 // Forward declaration for the ESP-NOW receive callback registered below.
 void OnDataRecv(const esp_now_recv_info_t *info, const uint8_t *data, int len);
+
+uint8_t nodeIndexForMac(const uint8_t* mac) {
+  if (mac == nullptr) return 0;
+  if (memcmp(mac, NODE1_MAC, 6) == 0) return 1;
+  if (memcmp(mac, NODE2_MAC, 6) == 0) return 2;
+  return 0;
+}
+
+// Runs in the Wi-Fi task: only queue the MAC-layer delivery result.
+void OnDataSent(const uint8_t* mac, esp_now_send_status_t status) {
+  const uint8_t node = nodeIndexForMac(mac);
+  if (node == 0 || nodeFrameQueue == nullptr) return;
+  NodeFrameMessage frame = {};
+  frame.node = node;
+  frame.kind = NODE_FRAME_TX;
+  frame.length = 1;
+  frame.payload[0] = status == ESP_NOW_SEND_SUCCESS ? 1 : 0;
+  xQueueSend(nodeFrameQueue, &frame, 0);
+}
+
+// Queues a Node frame (without its prefix) for processing in loop().
+void queueNodeFrame(uint8_t node, uint8_t kind, const uint8_t* data, size_t length) {
+  if (nodeFrameQueue == nullptr || length == 0) return;
+  NodeFrameMessage frame = {};
+  if (length >= sizeof(frame.payload)) return;
+  frame.node = node;
+  frame.kind = kind;
+  frame.length = static_cast<uint8_t>(length);
+  memcpy(frame.payload, data, length);
+  if (xQueueSend(nodeFrameQueue, &frame, 0) != pdTRUE) {
+    Serial.println("Node frame queue full; frame dropped.");
+  }
+}
 
 void setupESPNow() {
 
@@ -1278,8 +1931,9 @@ void setupESPNow() {
     Serial.println("NODE 2 add failed!");
   }
 
-  // Register ESP-NOW receiver
+  // Register ESP-NOW receiver and MAC-layer delivery callback
   esp_now_register_recv_cb(OnDataRecv);
+  esp_now_register_send_cb(OnDataSent);
 
   espNowReady = true;
   Serial.println("ESP-NOW READY!");
@@ -1294,13 +1948,27 @@ void OnDataRecv(
   int len
 ) {
 
-  // Only accept PIR events from Node 2
-  if (memcmp(info->src_addr, NODE2_MAC, 6) != 0) {
+  const uint8_t node = nodeIndexForMac(info != nullptr ? info->src_addr : nullptr);
+  if (node == 0 || data == nullptr || len <= 0) {
     Serial.println("ESP-NOW: Unknown sender ignored!");
     return;
   }
 
-  const char* prefix = "PIR_EVENT:";
+  // Relay acknowledgement from either configured Node (see docs/NODE_ESPNOW_PROTOCOL.md).
+  const size_t ackPrefixLength = strlen(smartassist::kNodeAckPrefix);
+  if (static_cast<size_t>(len) > ackPrefixLength &&
+      memcmp(data, smartassist::kNodeAckPrefix, ackPrefixLength) == 0) {
+    queueNodeFrame(node, NODE_FRAME_ACK, data + ackPrefixLength, len - ackPrefixLength);
+    return;
+  }
+
+  // Only accept PIR events from Node 2
+  if (node != 2) {
+    Serial.println("ESP-NOW: Unexpected frame from Node 1 ignored.");
+    return;
+  }
+
+  const char* prefix = smartassist::kNodePirPrefix;
   const size_t prefixLength = strlen(prefix);
 
   // Check message length
@@ -1335,6 +2003,9 @@ void OnDataRecv(
 
   Serial.print("Event JSON: ");
   Serial.println(eventMessage.payload);
+
+  // Also report the PIR-driven light state to the Worker (independent of MQTT).
+  queueNodeFrame(node, NODE_FRAME_PIR, data + prefixLength, payloadLength);
 
   // Queue event for MQTT publishing in loop()
   if (pirEventQueue != nullptr) {
@@ -1386,76 +2057,9 @@ void processPirEvents() {
 
 // ---------- Forward MQTT Command ----------
 
-String recentCommandIds[32];
-size_t recentCommandCursor = 0;
-
-bool forwardToNode(
-  uint8_t* mac,
-  byte* payload,
-  unsigned int length,
-  const char* nodeName
-) {
-
-  if (length > 250) {
-    Serial.println("ERROR: ESP-NOW packet too large!");
-    return false;
-  }
-
-  esp_err_t result = esp_now_send(
-    mac,
-    payload,
-    length
-  );
-
-  if (result == ESP_OK) {
-
-    Serial.print("Command forwarded to ");
-    Serial.println(nodeName);
-    return true;
-
-  } else {
-
-    Serial.print("ESP-NOW send failed: ");
-    Serial.println(result);
-    return false;
-
-  }
-}
-
-int dispatchRoomCommand(const char* nodeName, uint8_t* nodeMac,
-                        const byte* payload, unsigned int length) {
-  StaticJsonDocument<192> request;
-  if (payload == nullptr || length == 0 || length > 250 ||
-      deserializeJson(request, payload, length) ||
-      !request["cmdId"].is<const char*>() ||
-      !request["channel"].is<int>() ||
-      !request["state"].is<const char*>()) return 0;
-  const String commandId = request["cmdId"].as<String>();
-  const int channel = request["channel"].as<int>();
-  const String state = request["state"].as<String>();
-  if (!validOperationId(commandId) || channel < 0 || channel > 2 ||
-      (state != "ON" && state != "OFF")) return 0;
-  for (const String& previous : recentCommandIds) {
-    if (previous == commandId) return 2;
-  }
-  DynamicJsonDocument compatible(128);
-  compatible["cmdId"] = commandId;
-  compatible["channel"] = channel;
-  compatible["state"] = state;
-  char encoded[192] = {};
-  const size_t encodedLength = serializeJson(compatible, encoded, sizeof(encoded));
-  if (encodedLength == 0 || encodedLength >= sizeof(encoded)) return 0;
-  const size_t slot = recentCommandCursor++ % 32;
-  recentCommandIds[slot] = commandId;
-  if (!forwardToNode(nodeMac, reinterpret_cast<byte*>(encoded),
-                     static_cast<unsigned int>(encodedLength), nodeName)) {
-    recentCommandIds[slot] = "";
-    memset(encoded, 0, sizeof(encoded));
-    return 0;
-  }
-  memset(encoded, 0, sizeof(encoded));
-  return 1;
-}
+// Remote commands use dispatchRemoteCommand(): the shared CommandEngine
+// re-encodes the original Node JSON {cmdId, channel, state}, de-duplicates by
+// command ID, and correlates the Node "ACK:" frame (see local_control_engine.hpp).
 
 bool isValidRoomCommandPayload(byte* payload, unsigned int length) {
   if (payload == nullptr || length == 0 || length > 250) return false;
@@ -1502,24 +2106,12 @@ void mqttCallback(
   }
   if (room1Topic.equals(topic)) {
     Serial.println("MQTT Room 1 command received.");
-    dispatchRoomCommand(
-      "NODE 1",
-      NODE1_MAC,
-      payload,
-      length
-    );
-
+    dispatchRemoteCommand("ROOM1_NODE", payload, length);
   }
 
   else if (room2Topic.equals(topic)) {
     Serial.println("MQTT Room 2 command received.");
-    dispatchRoomCommand(
-      "NODE 2",
-      NODE2_MAC,
-      payload,
-      length
-    );
-
+    dispatchRemoteCommand("ROOM2_NODE", payload, length);
   }
 
   else Serial.println("MQTT room command rejected: topic is not assigned to this House.");
@@ -1961,12 +2553,14 @@ void setup() {
   pirEventQueue = xQueueCreate(10, sizeof(PirEventMessage));
   pairingRequestQueue = xQueueCreate(2, sizeof(PairingRequestMessage));
   unpairMessageQueue = xQueueCreate(4, sizeof(UnpairMessage));
+  nodeFrameQueue = xQueueCreate(12, sizeof(NodeFrameMessage));
   if (pirEventQueue == nullptr || pairingRequestQueue == nullptr ||
-      unpairMessageQueue == nullptr) {
+      unpairMessageQueue == nullptr || nodeFrameQueue == nullptr) {
     Serial.println("Required event queue creation failed; pairing/control disabled.");
   }
 
   loadPersistentIdentity();
+  loadLocalControlState();
 #if defined(CONFIG_SMARTASSIST_REPROVISION_GPIO) && CONFIG_SMARTASSIST_REPROVISION_GPIO >= 0
   if (CONFIG_SMARTASSIST_REPROVISION_GPIO < 34) {
     pinMode(CONFIG_SMARTASSIST_REPROVISION_GPIO, INPUT_PULLUP);
@@ -2002,10 +2596,14 @@ void loop() {
     connectMQTT();
   }
   mqttClient.loop();
+  processNodeFrames();
+  serviceLocalControl();
   drainUnpairMessages();
   processPairingRequests();
   retryControllerReadiness();
   pollControllerOperations();
+  retryLocalCredentialProvisioning();
   retryPendingUnpairAcknowledgement();
   processPirEvents();
+  flushCommandReports();
 }

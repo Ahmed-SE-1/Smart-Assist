@@ -307,7 +307,42 @@ struct RecentCommandEntry {
   std::string confirmedState;
   CommandStatus status = CommandStatus::kNone;
   std::string errorCode;
+  std::string source;
 };
+
+/// A command that reached a reportable outcome (Node ack, delivery failure, or
+/// acknowledgement timeout). Drained by the firmware loop and reported to the
+/// Worker for remote commands, or as a state report for local commands.
+struct FinalizedCommand {
+  std::string commandId;
+  std::string nodeId;
+  int channel = -1;
+  std::string requestedState;
+  std::string confirmedState;
+  CommandStatus status = CommandStatus::kNone;
+  std::string errorCode;
+  std::string source;
+};
+
+/// Worker lifecycle name for a finalized firmware status.
+inline const char* workerStatusName(CommandStatus s) {
+  switch (s) {
+    case CommandStatus::kExecuted:
+      return "executed";
+    case CommandStatus::kFailed:
+      return "failed";
+    case CommandStatus::kForwarding:
+      return "accepted";
+    case CommandStatus::kForwardedUnconfirmed:
+    case CommandStatus::kTimeout:
+    default:
+      return "timeout";
+  }
+}
+
+/// ESP-NOW frame prefixes. Commands to Nodes stay the original bare JSON.
+constexpr char kNodeAckPrefix[] = "ACK:";
+constexpr char kNodePirPrefix[] = "PIR_EVENT:";
 
 struct PendingCommand {
   bool active = false;
@@ -396,7 +431,7 @@ class CommandEngine {
 
     const size_t slot = recentCursor_++ % kRecentSize;
     recent_[slot] = RecentCommandEntry{
-        commandId, nodeId, channel, state, "", CommandStatus::kForwarding, ""};
+        commandId, nodeId, channel, state, "", CommandStatus::kForwarding, "", source};
 
     if (!espNowSend(nodeId, reinterpret_cast<const uint8_t*>(encoded), encodedLen)) {
       recent_[slot] = RecentCommandEntry{};
@@ -447,6 +482,7 @@ class CommandEngine {
     if (!success) {
       updateRecentStatus(target->commandId, CommandStatus::kFailed, "",
                          "node-unreachable");
+      finalize(*target, CommandStatus::kFailed, "", "node-unreachable");
       target->active = false;
     }
   }
@@ -477,33 +513,48 @@ class CommandEngine {
       return false;
     }
 
-    bool matchedPending = false;
+    // The acknowledgement must correlate to a command this controller sent to
+    // exactly this Node and channel. A state that contradicts the request is a
+    // failure, never an execution.
+    const RecentCommandEntry* recent = nullptr;
+    for (const auto& r : recent_) {
+      if (r.commandId == cmdId && r.nodeId == nodeId) {
+        recent = &r;
+        break;
+      }
+    }
+    if (recent == nullptr || recent->channel != channel) return false;
+    if (recent->status == CommandStatus::kExecuted ||
+        recent->status == CommandStatus::kFailed) {
+      return true;  // duplicate acknowledgement; outcome already recorded
+    }
+    const bool stateMatches = (recent->requestedState == state);
+    const bool executed = ok && stateMatches;
+    const char* errorCode = executed ? "" : (!ok ? "node-rejected" : "state-mismatch");
+
+    PendingCommand* matched = nullptr;
     for (auto& p : pending_) {
       if (p.active && p.commandId == cmdId && p.nodeId == nodeId) {
         p.txDone = true;
         p.txOk = true;
         p.nodeAcked = true;
-        p.nodeOk = ok;
+        p.nodeOk = executed;
         p.confirmedState = state;
         p.active = false;
-        matchedPending = true;
+        matched = &p;
         break;
       }
     }
-    if (!matchedPending) {
-      bool foundRecent = false;
-      for (const auto& r : recent_) {
-        if (r.commandId == cmdId && r.nodeId == nodeId) {
-          foundRecent = true;
-          break;
-        }
-      }
-      if (!foundRecent) return false;
+    const CommandStatus finalStatus = executed ? CommandStatus::kExecuted : CommandStatus::kFailed;
+    if (matched != nullptr) {
+      finalize(*matched, finalStatus, state, errorCode);
+    } else {
+      // Late acknowledgement after the timeout was already reported.
+      PendingCommand late{true, cmdId, nodeId, channel, recent->requestedState, nowMs,
+                          true, true, true, executed, state, recent->source};
+      finalize(late, finalStatus, state, errorCode);
     }
-
-    updateRecentStatus(cmdId,
-                       ok ? CommandStatus::kExecuted : CommandStatus::kFailed,
-                       ok ? state : "", ok ? "" : "node-rejected");
+    updateRecentStatus(cmdId, finalStatus, state, errorCode);
 
     if (publishEvent) {
       JsonDocument event;
@@ -513,7 +564,7 @@ class CommandEngine {
       event["channel"] = channel;
       event["device"] = (channel == 1 ? "fan" : (channel == 2 ? "light" : "all"));
       event["state"] = state.c_str();
-      event["ok"] = ok;
+      event["ok"] = executed;
       std::string out;
       serializeJson(event, out);
       publishEvent(nodeId, out);
@@ -526,14 +577,18 @@ class CommandEngine {
       if (!p.active) continue;
       if (static_cast<uint32_t>(nowMs - p.startedAtMs) >= kAckTimeoutMs) {
         if (p.txDone && p.txOk) {
+          // Delivered at the radio layer but never confirmed by the Node.
           updateRecentStatus(p.commandId, CommandStatus::kForwardedUnconfirmed, "",
-                             "");
+                             "node-ack-timeout");
+          finalize(p, CommandStatus::kForwardedUnconfirmed, "", "node-ack-timeout");
         } else if (p.txDone && !p.txOk) {
           updateRecentStatus(p.commandId, CommandStatus::kFailed, "",
                              "node-unreachable");
+          finalize(p, CommandStatus::kFailed, "", "node-unreachable");
         } else {
           updateRecentStatus(p.commandId, CommandStatus::kTimeout, "",
                              "espnow-tx-timeout");
+          finalize(p, CommandStatus::kTimeout, "", "espnow-tx-timeout");
         }
         p.active = false;
       }
@@ -585,9 +640,37 @@ class CommandEngine {
     for (auto& r : recent_) r = RecentCommandEntry{};
     for (auto& p : pending_) p = PendingCommand{};
     recentCursor_ = 0;
+    finalized_.clear();
   }
 
+  bool hasActivePending() const {
+    for (const auto& p : pending_) {
+      if (p.active) return true;
+    }
+    return false;
+  }
+
+  /// Returns and clears outcomes ready to be reported (bounded).
+  std::vector<FinalizedCommand> drainFinalized() {
+    std::vector<FinalizedCommand> out;
+    out.swap(finalized_);
+    return out;
+  }
+
+  static constexpr size_t kMaxFinalized = 16;
+
  private:
+  void finalize(const PendingCommand& p, CommandStatus status,
+                const std::string& confirmedState, const std::string& errorCode) {
+    if (finalized_.size() >= kMaxFinalized) {
+      finalized_.erase(finalized_.begin());  // oldest dropped; Worker derives timeout
+    }
+    finalized_.push_back(FinalizedCommand{p.commandId, p.nodeId, p.channel,
+                                          p.requestedState, confirmedState, status,
+                                          errorCode, p.source});
+  }
+
+  std::vector<FinalizedCommand> finalized_;
   void updateRecentStatus(const std::string& commandId,
                           CommandStatus status,
                           const std::string& confirmedState,

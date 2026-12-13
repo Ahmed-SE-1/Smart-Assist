@@ -40,6 +40,11 @@ dependencies:
   flutter_reactive_ble: ^5.5.0
   camera: ^0.12.0+2
   mqtt_client: ^10.13.0
+  # Authenticated local control (Phase 3): AES-256-GCM frames, mDNS discovery
+  # of _smartassist._tcp, and Keystore/Keychain storage of local grants.
+  pointycastle: ^3.9.1
+  multicast_dns: ^0.3.3
+  flutter_secure_storage: ^9.2.4
 
 dev_dependencies:
   flutter_test:

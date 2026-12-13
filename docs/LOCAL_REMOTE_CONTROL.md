@@ -1,63 +1,151 @@
-# SmartAssist Local and Remote Controller Control
+# SmartAssist Remote and Local Control (Phase 3)
 
-## Implemented remote command flow
+> Status: implemented in code on branch `temporary-mqtt`. **No build, test, or
+> hardware run has been executed for Phase 3** (code-only session, no
+> toolchains). Everything below is UNVERIFIED until the commands in
+> [PHASE3_IMPLEMENTATION_STATUS.md](PHASE3_IMPLEMENTATION_STATUS.md) pass.
 
-Relay commands use the authenticated Worker endpoint
-`POST /v1/controller/commands`. The Worker verifies the Firebase user, approved
-House membership, member room assignment, paired controller readiness, and the
-stored device/room/node/channel mapping before publishing to the controller's
-existing House-scoped MQTT command topic. Worker-issued per-controller MQTT
-credentials and the existing House topic ACL remain the controller's broker
-boundary.
+## 1. Command lifecycle
 
-The app creates a UUID command ID and sends it unchanged through the Worker.
-The Worker reserves that ID in Firestore before publishing; a retry of the same
-ID will not publish a second time. The ESP32 also keeps a bounded in-memory
-duplicate cache before forwarding accepted command payloads over ESP-NOW. The
-Worker returns `queued` to mean broker publish completed. The app displays this
-as pending and does not change confirmed device state. Neither Worker publish
-nor ESP-NOW send proves that a relay changed state.
+One status model is shared by the Worker, the app and the controller:
 
-Direct app-to-EMQX publish remains available only through the existing
-explicitly enabled debug configuration when the Worker URL is absent. The app
-does not fall back to this route after a request may have reached the Worker or
-after a timeout/unknown outcome.
+| Status       | Meaning | Final? |
+|--------------|---------|--------|
+| `received`   | Request accepted for validation | no |
+| `authorized` | Firestore reservation created (user, House, Room, controller, device, node, channel verified) | no |
+| `published`  | Worker published to the controller's MQTT command topic | no |
+| `accepted`   | Controller validated the command and handed it to ESP-NOW | no |
+| `executed`   | **Node acknowledged** the requested relay state | yes |
+| `failed`     | Rejected or failed (`errorCode` says why) | yes |
+| `timeout`    | No confirmation in time — state not confirmed | yes |
+| `unknown`    | Outcome cannot be determined (e.g. publish result lost) | yes |
 
-## Local/offline control status: blocked
+`executed` is only ever set from a Node acknowledgement (see
+[NODE_ESPNOW_PROTOCOL.md](NODE_ESPNOW_PROTOCOL.md)). A successful MQTT publish
+or ESP-NOW send never produces `executed`.
 
-Phone-to-controller local control is not enabled. The current BLE GATT pairing
-characteristic is writable without link encryption, authenticated bonding, or
-an authenticated out-of-band confirmation. It cannot safely carry a durable
-controller control credential. The current provisioning SoftAP challenge is
-scoped to provisioning and must not be reused as a control credential.
+Timeouts are derived when the record is read: `published`/`accepted` older than
+20 s → `timeout`; `authorized` older than 30 s (publish never completed) →
+`unknown`. Legacy `queued`/`dispatching` records are read as
+`published`/`authorized`.
 
-No local credential enrollment, rotation, revocation, discovery, or command
-endpoint is shipped. The unsafe attempted BLE key handoff and HTTP endpoint
-were removed. Enabling local control requires a secure enrollment ceremony
-that binds an app credential to the controller and House, protected controller
-storage, revocation tied to unpairing, authenticated local transport, replay
-protection, and dedicated app/controller tests.
+## 2. Remote route (Worker)
 
-## Acknowledgement and hardware limits
+| Endpoint | Caller | Purpose |
+|----------|--------|---------|
+| `POST /v1/controller/commands` | app (Firebase ID token) | Validate, reserve (`deviceCommandRequests/{commandId}`), publish `{cmdId,channel,state}` to `smartassist/{house}/{node}/cmd` |
+| `GET /v1/controller/commands/{commandId}` | app | Current status; visible only to the requester or the House owner |
+| `POST /v1/controller/command-results` | controller (Firebase custom-token identity) | Batched results (≤8) and Node state reports (≤8) |
 
-The repository has Main Controller firmware but no ESP32 Node firmware. The
-Main Controller forwards relay commands over ESP-NOW; the available Node event
-path handles PIR events and has no correlated relay acknowledgement or
-confirmed relay-state report. Therefore:
+Idempotency: the command ID (UUIDv4) is reserved before publishing. Re-sending
+the same ID returns the stored status with `duplicate:true` and never publishes
+again; re-using an ID with different parameters is rejected. If the publish
+fails the record becomes `unknown` and the Worker tells the app not to resend
+with a new ID.
 
-- `queued` means the Worker completed broker publishing.
-- ESP-NOW send success means only that the frame was accepted by the local
-  radio stack.
-- Neither result means physical actuation succeeded.
-- Confirmed state must remain unchanged until a reliable state report exists.
+Controller results are checked against the reservation (controller, House,
+node, channel). `executed` requires `confirmedState`; a state that contradicts
+the request becomes `failed`/`state-mismatch`. On `executed` the Worker writes
+only `isOn` to `houses/{h}/devices/{d}`; the app's Firestore listener shows it.
+Node state reports (PIR, local commands) update every device mapped to that
+Room node and channel.
 
-This change has not been tested against ESP32 hardware. Do not treat it as
-hardware readiness or offline control.
+## 3. App command service
 
-## Verification
+`lib/services/device_command_service.dart` is the single entry point used by
+`DevicesNotifier` (screens, voice, gestures, automations, all-off):
 
-The Worker command authorization, invalid mapping, and duplicate reservation
-tests are in `cloudflare-worker/test/device-command.test.ts`. Flutter tests
-cover command submission to Worker and pre-dispatch rejection of an unassigned
-member. Local path tests are intentionally absent because no safe local path is
-implemented.
+- New UUIDv4 per user action.
+- Local route first when enrolled and reachable (below), otherwise the Worker.
+- After an ambiguous Worker result (timeout, network error, 5xx, malformed
+  reply) it first reads the status; it may retry **once with the same ID**
+  (safe because of idempotency). It never switches route after a command may
+  have been delivered.
+- In-flight commands are followed (`GET` status, 1 s interval, 25 s limit).
+  The device shows `ON (pending)`/`OFF (pending)` until `executed`; `failed`,
+  `timeout`, `unknown` and `offline` remove the pending marker, keep the last
+  confirmed state and show a message (`commandNoticeProvider`).
+- Direct app-to-EMQX publish remains debug-only and is used only when the
+  Worker is not configured in the build (no request left the app).
+
+## 4. Local route (phone → controller on the home LAN)
+
+### Threat model and rules
+- BLE pairing and the provisioning SoftAP are **not** used to carry any
+  long-term secret (both remain unauthenticated channels).
+- Long-term keys are delivered only over TLS by the Worker to authenticated
+  parties.
+- Every request is single-use, encrypted and authenticated; responses are
+  encrypted and bound to the same challenge.
+- Revocation and rotation invalidate every grant without contacting phones.
+
+### Enrollment (no user action beyond pairing)
+1. The controller (already paired, cloud-ready) calls
+   `POST /v1/controller/local-credentials` with its Firebase device identity.
+   The Worker derives `controllerKey = HMAC(LOCAL_CONTROL_CREDENTIAL_SEED,
+   controllerId|houseId|generation)` and returns it with the generation and
+   `minIssuedAt`. Development Mode keeps it in RAM only; Production stores it
+   in encrypted NVS (`local_key`, `local_gen`, `local_min_iat`, `local_house`).
+2. An approved user calls `POST /v1/controller/local-access`. The Worker
+   returns a grant `{grantId, uid, houseId, controllerId, role, allowedNodes,
+   localGeneration, issuedAt, expiresAt (7 days)}` and
+   `userKey = HMAC(controllerKey, canonical grant)`. Members are limited to the
+   nodes of their assigned Rooms. The app stores grant + key in Android
+   Keystore-backed secure storage (`flutter_secure_storage`).
+
+### Discovery
+mDNS hostname `smartassist-<12 hex of controller MAC>` and service
+`_smartassist._tcp` (TXT `cid`, `gen`, `v`), TCP port 8443, station interface
+only (never on the provisioning SoftAP). The app caches the last address and
+re-resolves on failure; no fixed IP is assumed.
+
+### Request
+Newline-delimited JSON, one request per TCP connection:
+
+1. `{"v":1,"op":"challenge"}` → `{ok, controllerId, localGeneration,
+   challenge (24 random bytes, hex), expiresInSec:30}`.
+2. `{"v":1,"op":"enc","challenge","grant",iv,ct,tag}` where `ct` is
+   AES-256-GCM of `{"op":"cmd",commandId,houseId,controllerId,nodeId,channel,
+   state}` with key `userKey` and AAD
+   `smartassist-local-msg-v1|challenge|grantId|uid|houseId|controllerId|role|
+   allowedNodes|localGeneration|issuedAt|expiresAt`.
+3. The controller consumes the challenge (single use, 30 s), checks House,
+   controller, generation, `minIssuedAt`, expiry, role and node scope,
+   re-derives `userKey`, verifies the tag, runs the shared `CommandEngine`
+   (same validation, de-duplication and Node ACK as remote commands; waits up
+   to ~1.6 s for the ACK) and replies encrypted with AAD
+   `smartassist-local-resp-v1|challenge`.
+
+### Abuse limits (controller)
+120 frames per 60 s; 10 authentication failures → 60 s lockout; 2 KB frame
+limit; 2 s read timeout.
+
+### Rotation and revocation
+- `POST /v1/controller/local-credentials/rotate` (owner): generation + 1, new
+  `minIssuedAt`; every old grant fails with `credential-rotated`.
+- `POST /v1/controller/local-credentials/revoke` with `disable:true` (owner):
+  generation + 1, `localControlDisabledByOwner=true`. The Worker refuses to
+  re-issue controller or user credentials until the owner rotates again, so a
+  controller cannot silently re-enable itself.
+- Both send `local_control` on the controller's control topic; the controller
+  also reconciles on every operations poll (`localControl` policy). Unpair
+  wipes the local key on the controller and resets the owner flag for the next
+  owner.
+
+### Fallback rules
+- Local route unavailable **before** a command frame was sent (no grant, not
+  on the LAN, connect refused, challenge rejected) → Worker route.
+- Anything after the command frame was sent (no reply, unverifiable reply) →
+  `unknown`; the command is **not** re-sent over the Worker.
+
+### Offline limits (honest)
+- With the internet down but the LAN up, an enrolled phone with an unexpired
+  grant can control relays locally.
+- Grant expiry is checked against the controller's NTP time or a persisted UTC
+  floor; after a long power cut with no internet the floor may under-estimate
+  time, so a grant may stay usable for that gap (bounded by its 7-day life and
+  revocable only once the controller is back online).
+- A phone that has never fetched a grant, or whose grant expired, cannot
+  control locally until it reaches the Worker once.
+- Android: mDNS needs Wi-Fi multicast; some routers/APs block it. The cached
+  address is then the only path.

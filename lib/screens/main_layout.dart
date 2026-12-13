@@ -37,6 +37,21 @@ class MainLayout extends ConsumerWidget {
         ),
       );
     });
+    ref.listen(commandNoticeProvider, (previous, next) {
+      if (next == null || identical(previous, next)) return;
+      final device = ref.read(devicesProvider.notifier).getById(next.deviceId);
+      final label = device == null ? '' : '${device.name}: ';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 3),
+          backgroundColor: next.isConfirmed ? null : Colors.orange.shade800,
+          content: Semantics(
+            liveRegion: true,
+            child: Text('$label${next.message}'),
+          ),
+        ),
+      );
+    });
     final primaryColor = Theme.of(context).colorScheme.primary;
     final selectedIndex = _calculateSelectedIndex(context);
     final isControlActive = selectedIndex == 2;

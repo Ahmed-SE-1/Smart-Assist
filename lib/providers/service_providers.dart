@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/mqtt_config.dart';
 import '../services/auto_detect_speech_service.dart';
+import '../services/device_command_service.dart';
+import '../services/local_control_service.dart';
 import '../services/mqtt_service.dart';
 import '../services/nlp_api_service.dart';
 import '../services/registration_service.dart';
@@ -32,6 +34,14 @@ final controllerPairingServiceProvider = Provider<ControllerPairingService>((
     ble: FlutterReactiveMainControllerBleAdapter(),
     registry: FirestoreControllerRegistryReader(),
   );
+});
+
+/// Single entry point for relay commands: authenticated local route when the
+/// controller is enrolled and reachable on this network, Worker otherwise.
+final deviceCommandServiceProvider = Provider<DeviceCommandService>((ref) {
+  final api = MainControllerWorkerClient();
+  ref.onDispose(api.close);
+  return DeviceCommandService(api: api, local: LocalControlGateway(api: api));
 });
 
 final softApProvisioningServiceProvider = Provider<SoftApProvisioningService>((

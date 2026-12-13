@@ -18,10 +18,12 @@ import { issueControllerMqttCredential, revokeControllerMqttCredential } from ".
 import { assertMqttHouseAssignment } from "./mqtt-house-scope.ts";
 import { createMqttTransport } from "./mqtt-adapter.ts";
 import {
-  completeDeviceCommand, reserveDeviceCommand,
-  validateDeviceCommandAuthorization, validateDeviceCommandInput,
+  completeDeviceCommand, getDeviceCommandStatus, recordControllerCommandResults,
+  recordControllerNodeStates, reserveDeviceCommand,
+  validateControllerReport, validateDeviceCommandAuthorization, validateDeviceCommandInput,
 } from "./device-command.ts";
 import {
+  controllerLocalControlPolicy,
   issueControllerLocalCredential,
   issueUserLocalAccess,
   rotateOrRevokeControllerLocalCredentials,
@@ -73,7 +75,9 @@ export default {
       if (request.method === "GET" && new URL(request.url).pathname === "/health") return json({ ok: true }, 200, cors);
       const url = new URL(request.url);
       if (!url.pathname.startsWith("/v1/")) throw new ApiError("not-found", "Route was not found.");
-      if (request.method !== "POST" && !(request.method === "GET" && url.pathname.startsWith("/v1/controller/unpair-operations/"))) {
+      if (request.method !== "POST" && !(request.method === "GET" &&
+          (url.pathname.startsWith("/v1/controller/unpair-operations/") ||
+            url.pathname.startsWith("/v1/controller/commands/")))) {
         throw new ApiError("invalid-argument", "HTTP method is not supported.");
       }
       const maxBody = boundedInt(env.MAX_REQUEST_BYTES, MAX_BODY_DEFAULT, 1024, 65536);
@@ -100,25 +104,52 @@ export default {
         await validateDeviceCommandAuthorization(store, command);
         const reservation = await reserveDeviceCommand(store, command, now);
         if (!reservation.publish) {
-          return json({ commandId: command.commandId, status: reservation.status }, 202, cors);
+          // Idempotent replay of the same command ID: report, never republish.
+          return json({ commandId: command.commandId, status: reservation.status, duplicate: true }, 202, cors);
         }
+        // Topic is derived from the verified House/Node mapping, never from client text.
         const topic = `smartassist/${command.houseId}/${command.nodeId}/cmd`;
+        let published = false;
         try {
           await createMqttTransport(env).publish(topic, JSON.stringify({
             cmdId: command.commandId,
             channel: command.channel,
             state: command.state,
           }), 1, false);
-          await completeDeviceCommand(store, command, "queued", now);
-          return json({ commandId: command.commandId, status: "queued" }, 202, cors);
+          published = true;
         } catch (error) {
-          await completeDeviceCommand(store, command, "unknown", now);
           logger.warn("device_command_publish_unknown", {
             commandId: command.commandId,
             category: error instanceof ApiError ? error.code : "publish_error",
           });
+        }
+        const status = await completeDeviceCommand(store, command, published ? "published" : "unknown", new Date());
+        if (!published) {
           throw new ApiError("unavailable", "Command delivery outcome is unknown; do not resend with a new command ID.");
         }
+        return json({ commandId: command.commandId, status, duplicate: false }, 202, cors);
+      }
+      const commandMatch = path.match(/^\/v1\/controller\/commands\/([0-9a-fA-F-]{36})$/);
+      if (commandMatch && request.method === "GET") {
+        const identity = await requireUser(request, verifier, auth);
+        rateLimiter.consume(`cmd-status:${identity.sub}`, 120, 60_000, now.getTime());
+        const status = await getDeviceCommandStatus(store, identity.sub, commandMatch[1].toLowerCase(), now);
+        return json(status, 200, cors);
+      }
+      if (path === "/v1/controller/command-results" && request.method === "POST") {
+        const controllerId = validateMacDerivedControllerId(input.controllerId);
+        const identity = await requireControllerIdentity(request, verifier, auth, store, controllerId, now);
+        rateLimiter.consume(`cmd-results:${controllerId}`, 120, 60_000, now.getTime());
+        const house = await store.get("houses", identity.houseId);
+        if (!house || house.mainControllerId !== controllerId || house.pendingUnpairOperationId != null) {
+          throw new ApiError("failed-precondition", "Controller assignment is not active.");
+        }
+        const report = validateControllerReport(input);
+        const results = await recordControllerCommandResults(store, controllerId, identity.houseId, report.results, now);
+        const statesApplied = report.states.length
+          ? await recordControllerNodeStates(store, identity.houseId, report.states)
+          : 0;
+        return json({ results, statesApplied }, 200, cors);
       }
       if (path === "/v1/controller/identity-migration-sessions" && request.method === "POST") {
         const identity = await requireUser(request, verifier, auth);
@@ -311,20 +342,7 @@ export default {
           }),
           store.get("controllers", controllerId),
         ]);
-        const localControl =
-          typeof controller?.localCredentialGeneration === "number" &&
-          Number.isInteger(controller.localCredentialGeneration)
-            ? {
-                localGeneration: controller.localCredentialGeneration,
-                status: typeof controller.localCredentialStatus === "string"
-                  ? controller.localCredentialStatus
-                  : "active",
-                minIssuedAt: typeof controller.localMinIssuedAt === "number" &&
-                  Number.isInteger(controller.localMinIssuedAt)
-                  ? controller.localMinIssuedAt
-                  : 0,
-              }
-            : null;
+        const localControl = controllerLocalControlPolicy(controller);
         return json({ operation, localControl }, 200, cors);
       }
       if (path === "/v1/controller/unpair-operations" && request.method === "POST") {
@@ -375,6 +393,8 @@ export default {
                   localCredentialGeneration:
                     (Number.isInteger(prevLocalGen) && prevLocalGen >= 0 ? prevLocalGen : 0) + 1,
                   localCredentialRevokedAt: now,
+                  // A new owner must not inherit the previous owner's disable.
+                  localControlDisabledByOwner: false,
                 });
               }
             });

@@ -309,11 +309,117 @@ void testCommandDeduplicationAckAndTimeouts() {
   std::printf("[PASS] testCommandDeduplicationAckAndTimeouts\n");
 }
 
+void testAckCorrelationAndFinalizedReports() {
+  CommandEngine engine;
+  std::vector<std::string> sent;
+  auto espNowSend = [&](const std::string& nodeId, const uint8_t*, size_t) {
+    sent.push_back(nodeId);
+    return true;
+  };
+  int events = 0;
+  auto publishEvent = [&](const std::string&, const std::string&) { ++events; };
+
+  // 1. An ack for an unknown command, a different Node, or a different channel
+  //    is rejected and never produces an outcome.
+  const std::string a = "123e4567-e89b-42d3-a456-426614174021";
+  assert(engine.submit("mqtt", "ROOM1_NODE", a, 2, "ON", 100, espNowSend).status ==
+         CommandStatus::kForwarding);
+  const std::string unknownAck =
+      "{\"cmdId\":\"123e4567-e89b-42d3-a456-426614174099\",\"channel\":2,\"state\":\"ON\"}";
+  assert(!engine.onNodeAckJson("ROOM1_NODE", unknownAck.c_str(), unknownAck.size(), 110, publishEvent));
+  const std::string wrongNode = "{\"cmdId\":\"" + a + "\",\"channel\":2,\"state\":\"ON\"}";
+  assert(!engine.onNodeAckJson("ROOM2_NODE", wrongNode.c_str(), wrongNode.size(), 110, publishEvent));
+  const std::string wrongChannel = "{\"cmdId\":\"" + a + "\",\"channel\":1,\"state\":\"ON\"}";
+  assert(!engine.onNodeAckJson("ROOM1_NODE", wrongChannel.c_str(), wrongChannel.size(), 110, publishEvent));
+  assert(engine.drainFinalized().empty());
+  assert(events == 0);
+
+  // 2. A matching ack finalizes as executed exactly once (duplicate ack ignored).
+  const std::string good = "{\"cmdId\":\"" + a + "\",\"channel\":2,\"state\":\"ON\",\"ok\":true}";
+  assert(engine.onNodeAckJson("ROOM1_NODE", good.c_str(), good.size(), 120, publishEvent));
+  assert(engine.onNodeAckJson("ROOM1_NODE", good.c_str(), good.size(), 121, publishEvent));
+  auto done = engine.drainFinalized();
+  assert(done.size() == 1);
+  assert(done[0].commandId == a && done[0].status == CommandStatus::kExecuted);
+  assert(done[0].confirmedState == "ON" && done[0].source == "mqtt");
+  assert(std::string(workerStatusName(done[0].status)) == "executed");
+  assert(events == 1);
+
+  // 3. A Node reporting the opposite state is a failure, never an execution.
+  const std::string b = "123e4567-e89b-42d3-a456-426614174022";
+  engine.submit("local", "ROOM2_NODE", b, 1, "OFF", 200, espNowSend);
+  const std::string mismatch = "{\"cmdId\":\"" + b + "\",\"channel\":1,\"state\":\"ON\",\"ok\":true}";
+  assert(engine.onNodeAckJson("ROOM2_NODE", mismatch.c_str(), mismatch.size(), 210, publishEvent));
+  done = engine.drainFinalized();
+  assert(done.size() == 1 && done[0].status == CommandStatus::kFailed);
+  assert(done[0].errorCode == "state-mismatch" && done[0].source == "local");
+
+  // 4. Node explicitly rejecting the command is a failure.
+  const std::string c = "123e4567-e89b-42d3-a456-426614174023";
+  engine.submit("mqtt", "ROOM1_NODE", c, 1, "ON", 300, espNowSend);
+  const std::string rejected = "{\"cmdId\":\"" + c + "\",\"channel\":1,\"state\":\"OFF\",\"ok\":false}";
+  assert(engine.onNodeAckJson("ROOM1_NODE", rejected.c_str(), rejected.size(), 310, publishEvent));
+  done = engine.drainFinalized();
+  assert(done.size() == 1 && done[0].errorCode == "node-rejected");
+
+  // 5. Delivered but unacknowledged -> timeout report (not executed); a late
+  //    ack afterwards still produces an executed report.
+  const std::string d = "123e4567-e89b-42d3-a456-426614174024";
+  engine.submit("mqtt", "ROOM2_NODE", d, 2, "OFF", 400, espNowSend);
+  engine.onEspNowTxResult("ROOM2_NODE", true, 405);
+  engine.pollTimeouts(400 + CommandEngine::kAckTimeoutMs);
+  done = engine.drainFinalized();
+  assert(done.size() == 1);
+  assert(std::string(workerStatusName(done[0].status)) == "timeout");
+  assert(done[0].errorCode == "node-ack-timeout");
+  const std::string late = "{\"cmdId\":\"" + d + "\",\"channel\":2,\"state\":\"OFF\"}";
+  assert(engine.onNodeAckJson("ROOM2_NODE", late.c_str(), late.size(), 5000, publishEvent));
+  done = engine.drainFinalized();
+  assert(done.size() == 1 && done[0].status == CommandStatus::kExecuted);
+  assert(engine.statusOf(d).status == CommandStatus::kExecuted);
+
+  // 6. ESP-NOW send refusal is reported synchronously and not cached as a duplicate.
+  CommandEngine refusing;
+  auto refuse = [](const std::string&, const uint8_t*, size_t) { return false; };
+  const std::string e = "123e4567-e89b-42d3-a456-426614174025";
+  assert(refusing.submit("mqtt", "ROOM1_NODE", e, 1, "ON", 0, refuse).errorCode == "espnow-send-failed");
+  assert(refusing.submit("mqtt", "ROOM1_NODE", e, 1, "ON", 1, espNowSend).status ==
+         CommandStatus::kForwarding);
+
+  // 7. The finalized queue is bounded.
+  CommandEngine flood;
+  for (int i = 0; i < 40; ++i) {
+    char id[40];
+    std::snprintf(id, sizeof(id), "123e4567-e89b-42d3-a456-4266141741%02d", i);
+    flood.submit("mqtt", "ROOM1_NODE", id, 1, "ON", static_cast<uint32_t>(i), espNowSend);
+    flood.onEspNowTxResult("ROOM1_NODE", false, static_cast<uint32_t>(i));
+  }
+  assert(flood.drainFinalized().size() == CommandEngine::kMaxFinalized);
+
+  std::printf("[PASS] testAckCorrelationAndFinalizedReports\n");
+}
+
+void testControllerUnavailableAndMalformedFrames() {
+  ControllerLocalConfig cfg;  // not enabled, no key
+  CommandEngine engine;
+  LocalControlProtocolHandler handler(cfg, engine);
+  LocalControlProtocolHandler::RequestContext ctx;
+  ctx.rng = deterministicRng;
+  assert(handler.handleFrame("", ctx).find("invalid-argument") != std::string::npos);
+  assert(handler.handleFrame("not json", ctx).find("invalid-argument") != std::string::npos);
+  assert(handler.handleFrame(std::string(3000, 'x'), ctx).find("invalid-argument") != std::string::npos);
+  assert(handler.handleFrame("{\"v\":1,\"op\":\"challenge\"}", ctx).find("failed-precondition") !=
+         std::string::npos);
+  std::printf("[PASS] testControllerUnavailableAndMalformedFrames\n");
+}
+
 }  // namespace
 
 int main() {
   testAuthenticationAndAuthorization();
   testCommandDeduplicationAckAndTimeouts();
+  testAckCorrelationAndFinalizedReports();
+  testControllerUnavailableAndMalformedFrames();
   std::printf("All ESP32 local_control_engine host tests passed!\n");
   return 0;
 }

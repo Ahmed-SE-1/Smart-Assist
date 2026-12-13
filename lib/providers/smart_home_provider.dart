@@ -14,6 +14,7 @@ import '../models/pir_motion_event.dart';
 import '../models/room.dart';
 import '../models/user.dart';
 import '../services/iot_simulation_service.dart';
+import '../services/device_command_service.dart';
 import '../services/main_controller_pairing_service.dart';
 import './user_provider.dart';
 import 'automation_provider.dart';
@@ -433,11 +434,17 @@ class DevicesNotifier extends Notifier<List<Device>> {
             final cloud = Device.fromMap({...doc.data(), 'id': doc.id});
             final previous = live[cloud.id];
             final cloudData = doc.data();
+            final cloudIsOn =
+                cloudData['isOn'] is bool
+                    ? cloudData['isOn'] as bool
+                    : (previous?.isOn ?? false);
+            // Keep an in-flight command's pending indicator until the
+            // confirmed state (written by the Worker on Node ACK) matches it
+            // or the command reaches a final non-executed state.
+            final pending = previous?.pendingState;
             devicesById[cloud.id] = cloud.copyWith(
-              isOn:
-                  cloudData['isOn'] is bool
-                      ? cloudData['isOn'] as bool
-                      : (previous?.isOn ?? false),
+              pendingState: pending == cloudIsOn ? null : pending,
+              isOn: cloudIsOn,
               fanSpeed:
                   cloudData['fanSpeed'] is int
                       ? cloudData['fanSpeed'] as int
@@ -717,6 +724,94 @@ class DevicesNotifier extends Notifier<List<Device>> {
     message: message,
   );
 
+  CommandResult _resultFromOutcome(
+    Device device,
+    String action,
+    DeviceCommandOutcome outcome,
+  ) => CommandResult(
+    success: outcome.isAccepted,
+    deviceId: device.id,
+    roomId: device.roomId,
+    action: action,
+    method:
+        outcome.isExecuted
+            ? (outcome.route == CommandRoute.local ? 'local' : 'worker')
+            : outcome.isInFlight
+            ? 'worker_pending'
+            : outcome.status == CommandLifecycle.failed
+            ? 'worker'
+            : 'unknown',
+    timestamp: DateTime.now(),
+    message: outcome.message,
+  );
+
+  /// Follows an in-flight command to its final state. The relay state shown
+  /// as confirmed changes only when the Node acknowledged it (executed);
+  /// otherwise the pending indicator is removed and the confirmed state kept.
+  Future<void> _followCommand(
+    String deviceId,
+    DeviceCommand command,
+    DeviceCommandOutcome initial,
+    String method,
+  ) async {
+    DeviceCommandOutcome result;
+    try {
+      result = await ref.read(deviceCommandServiceProvider).awaitFinal(initial);
+    } catch (_) {
+      result = initial;
+    }
+    if (result.isInFlight) {
+      result = result.copyWith(
+        status: CommandLifecycle.unknown,
+        message: DeviceCommandOutcome.describe(CommandLifecycle.unknown),
+      );
+    }
+    final requestedOn = command.state == 'ON';
+    try {
+      Device? changed;
+      state =
+          state.map((d) {
+            if (d.id != deviceId) return d;
+            if (result.isExecuted) {
+              changed = d.copyWith(
+                isOn: result.confirmedOn ?? requestedOn,
+                clearPendingState: true,
+              );
+              return changed!;
+            }
+            return d.pendingState == requestedOn
+                ? d.copyWith(clearPendingState: true)
+                : d;
+          }).toList();
+      lastCommandMessage = result.message;
+      if (result.isExecuted && changed != null) {
+        // The Worker already wrote the confirmed `isOn` to Firestore.
+        _saveDevices();
+        ref
+            .read(activityLogProvider.notifier)
+            .addLog(
+              deviceId: changed!.id,
+              deviceName: changed!.name,
+              roomId: changed!.roomId,
+              action: command.state,
+              method: method,
+            );
+      }
+      ref
+          .read(commandNoticeProvider.notifier)
+          .show(
+            CommandNotice(
+              commandId: command.commandId,
+              deviceId: deviceId,
+              status: result.status,
+              message: result.message,
+            ),
+          );
+    } catch (_) {
+      // Provider disposed (sign-out) while waiting; nothing to update.
+    }
+  }
+
   Future<CommandResult> _command(
     Device device, {
     required String action,
@@ -824,12 +919,13 @@ class DevicesNotifier extends Notifier<List<Device>> {
           channel: device.channel!,
           state: action,
         );
-        final result = await pairing.sendRemoteDeviceCommand(user, command);
-        // Only an unconfigured Worker means no request was dispatched. Never
-        // retry over MQTT after an ambiguous network or broker result.
-        if (!result.success &&
-            result.message ==
-                'Controller service is not configured for this app build.' &&
+        final outcome = await ref
+            .read(deviceCommandServiceProvider)
+            .send(user, command);
+        // Only an unconfigured Worker means no request left the app. Never
+        // retry over another route after an ambiguous network/broker result.
+        if (!outcome.dispatched &&
+            outcome.errorCode == 'worker-not-configured' &&
             config.enabled) {
           return mqtt.publishDeviceCommand(
             houseId: houseId,
@@ -839,7 +935,10 @@ class DevicesNotifier extends Notifier<List<Device>> {
             commandId: command.commandId,
           );
         }
-        return result;
+        if (outcome.isInFlight) {
+          unawaited(_followCommand(device.id, command, outcome, method));
+        }
+        return _resultFromOutcome(device, action, outcome);
       }
 
       final legacyMatch =
@@ -1285,6 +1384,36 @@ class PirNoticeNotifier extends Notifier<List<PirAutomationNotice>> {
 final pirNoticeProvider =
     NotifierProvider<PirNoticeNotifier, List<PirAutomationNotice>>(
       PirNoticeNotifier.new,
+    );
+
+/// Final outcome of a command that was still in flight when its screen
+/// returned (executed, failed, timeout or unknown).
+class CommandNotice {
+  const CommandNotice({
+    required this.commandId,
+    required this.deviceId,
+    required this.status,
+    required this.message,
+  });
+
+  final String commandId;
+  final String deviceId;
+  final CommandLifecycle status;
+  final String message;
+
+  bool get isConfirmed => status == CommandLifecycle.executed;
+}
+
+class CommandNoticeNotifier extends Notifier<CommandNotice?> {
+  @override
+  CommandNotice? build() => null;
+
+  void show(CommandNotice notice) => state = notice;
+}
+
+final commandNoticeProvider =
+    NotifierProvider<CommandNoticeNotifier, CommandNotice?>(
+      CommandNoticeNotifier.new,
     );
 
 /// Listens on the shared MQTT client while a house is signed in.

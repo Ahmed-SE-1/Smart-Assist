@@ -360,6 +360,58 @@ class _MainControllerPairingScreenState
     }
   }
 
+  Future<void> _setLocalControl(
+    User user,
+    String controllerId, {
+    required bool disable,
+  }) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder:
+          (context) => AlertDialog(
+            title: Text(
+              disable ? 'Disable local control?' : 'Rotate local control keys?',
+            ),
+            content: Text(
+              disable
+                  ? 'Phones will no longer control devices directly over home Wi-Fi. Remote control through the cloud keeps working. Rotate keys later to re-enable.'
+                  : 'All phones must fetch new local access before controlling devices over home Wi-Fi. Use this if a phone was lost or shared.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: Text(disable ? 'Disable' : 'Rotate'),
+              ),
+            ],
+          ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() {
+      _unpairing = true;
+      _message = null;
+    });
+    try {
+      await ref
+          .read(controllerPairingServiceProvider)
+          .setLocalControl(user, controllerId, disable: disable);
+      if (!mounted) return;
+      _showMessage(
+        disable
+            ? 'Local control disabled. Existing phone access is revoked.'
+            : 'Local control keys rotated. Phones will refresh access automatically.',
+      );
+    } catch (error) {
+      if (!mounted) return;
+      _showMessage(_friendlyError(error), error: true);
+    } finally {
+      if (mounted) setState(() => _unpairing = false);
+    }
+  }
+
   Future<void> _retryUnpair(User user, String operationId) async {
     setState(() {
       _unpairing = true;
@@ -556,6 +608,45 @@ class _MainControllerPairingScreenState
                   icon: const Icon(Icons.wifi_find),
                   label: const Text('Reconfigure controller Wi-Fi'),
                 ),
+              if (paired &&
+                  !pendingUnpair &&
+                  !_reconfiguringWifi &&
+                  registryState?.controllerId != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  'Local control (home Wi-Fi, works without Internet)',
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed:
+                          _pairing || _unpairing
+                              ? null
+                              : () => _setLocalControl(
+                                user,
+                                registryState!.controllerId!,
+                                disable: false,
+                              ),
+                      icon: const Icon(Icons.key),
+                      label: const Text('Rotate / enable'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed:
+                          _pairing || _unpairing
+                              ? null
+                              : () => _setLocalControl(
+                                user,
+                                registryState!.controllerId!,
+                                disable: true,
+                              ),
+                      icon: const Icon(Icons.block),
+                      label: const Text('Disable'),
+                    ),
+                  ],
+                ),
+              ],
               const SizedBox(height: 18),
               if (_progress != null) ...[
                 const LinearProgressIndicator(),

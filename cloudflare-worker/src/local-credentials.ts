@@ -47,6 +47,26 @@ export interface LocalCredentialRotationResult {
   minIssuedAt: number;
 }
 
+/**
+ * Local-control policy reported to the controller on each poll.
+ * "revoked" is reported only for an owner disable; a revocation left by a
+ * completed unpair is "inactive" so a later re-pairing can enroll again.
+ */
+export function controllerLocalControlPolicy(
+  controller: Record<string, unknown> | undefined,
+): { localGeneration: number; status: "active" | "revoked" | "inactive"; minIssuedAt: number } | null {
+  const generation = controller?.localCredentialGeneration;
+  if (typeof generation !== "number" || !Number.isInteger(generation)) return null;
+  const minIssuedAt = typeof controller?.localMinIssuedAt === "number" &&
+      Number.isInteger(controller.localMinIssuedAt)
+    ? controller.localMinIssuedAt
+    : 0;
+  const status = controller?.localControlDisabledByOwner === true
+    ? "revoked"
+    : controller?.localCredentialStatus === "active" ? "active" : "inactive";
+  return { localGeneration: generation, status, minIssuedAt };
+}
+
 export interface LocalAccessReadStore extends PairingStore {
   get(collection: string, id: string): Promise<Record<string, unknown> | undefined>;
   getPath(documentPath: string): Promise<Record<string, unknown> | undefined>;
@@ -145,6 +165,9 @@ export async function issueControllerLocalCredential(args: {
       args.houseId,
       args.credentialGeneration,
     );
+    if (controller?.localControlDisabledByOwner === true) {
+      throw new ApiError("failed-precondition", "Local control is disabled by the House owner.");
+    }
     const existingGen = Number(controller?.localCredentialGeneration);
     const isActive =
       controller?.localCredentialStatus === "active" &&
@@ -256,6 +279,9 @@ export async function issueUserLocalAccess(args: {
     throw new ApiError("failed-precondition", "The paired controller is not ready for local access.");
   }
 
+  if (controller.localControlDisabledByOwner === true) {
+    throw new ApiError("failed-precondition", "Local control is disabled by the House owner.");
+  }
   const localGeneration = Number(controller.localCredentialGeneration);
   if (
     controller.localCredentialStatus !== "active" ||
@@ -363,6 +389,8 @@ export async function rotateOrRevokeControllerLocalCredentials(args: {
       localCredentialGeneration: next,
       localCredentialStatus: status,
       localMinIssuedAt: minIssuedAt,
+      // Owner disable persists until the owner explicitly rotates again.
+      localControlDisabledByOwner: args.disable,
       ...(args.disable
         ? { localCredentialRevokedAt: args.now }
         : { localCredentialRotatedAt: args.now }),

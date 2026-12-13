@@ -25,6 +25,7 @@ class _FakeControllerApi implements MainControllerApi {
   Map<String, dynamic> unpairResponse = const {};
   Map<String, dynamic> unpairStatusResponse = const {};
   Map<String, dynamic> commandResponse = const {};
+  Map<String, dynamic> localControlResponse = const {};
 
   @override
   Future<Map<String, dynamic>> post(
@@ -36,9 +37,15 @@ class _FakeControllerApi implements MainControllerApi {
       '/v1/controller/unpair-operations' => 'requestMainControllerUnpair',
       '/v1/controller/commands' => 'sendDeviceCommand',
       _ when path.endsWith('/retry') => 'retryMainControllerUnpair',
+      '/v1/controller/local-credentials/rotate' => 'rotateLocalControl',
+      '/v1/controller/local-credentials/revoke' => 'revokeLocalControl',
       _ => 'unknown',
     };
     calls.add((name: functionName, payload: payload));
+    if (functionName == 'rotateLocalControl' ||
+        functionName == 'revokeLocalControl') {
+      return localControlResponse;
+    }
     if (functionName == 'createControllerPairingSession') {
       if (sessionError case final error?) throw error;
       if (sessionCompleter case final completer?) return completer.future;
@@ -258,6 +265,74 @@ void main() {
       );
     },
   );
+
+  test('Worker lifecycle statuses map to honest command results', () async {
+    const command = DeviceCommand(
+      commandId: '123e4567-e89b-42d3-a456-426614174000',
+      houseId: 'owner-1',
+      controllerId: 'CTRL_abcdef123456',
+      roomId: 'room-1',
+      nodeId: 'ROOM1_NODE',
+      deviceId: 'light-1',
+      channel: 2,
+      state: 'ON',
+    );
+    final expectations = {
+      'published': (true, 'worker_pending'),
+      'accepted': (true, 'worker_pending'),
+      'executed': (true, 'worker'),
+      'failed': (false, 'worker'),
+      'timeout': (false, 'unknown'),
+      'unknown': (false, 'unknown'),
+    };
+    for (final entry in expectations.entries) {
+      final harness = _Harness();
+      harness.callable.commandResponse = {
+        'commandId': command.commandId,
+        'status': entry.key,
+      };
+      final result = await harness.service.sendRemoteDeviceCommand(
+        _owner,
+        command,
+      );
+      expect(result.success, entry.value.$1, reason: entry.key);
+      expect(result.method, entry.value.$2, reason: entry.key);
+    }
+  });
+
+  test('owner rotates and disables local control; members cannot', () async {
+    final harness = _Harness();
+    harness.callable.localControlResponse = {
+      'houseId': 'owner-1',
+      'controllerId': _controllerId,
+      'localCredentialGeneration': 4,
+      'status': 'revoked',
+      'minIssuedAt': 1,
+    };
+    final generation = await harness.service.setLocalControl(
+      _owner,
+      _controllerId,
+      disable: true,
+    );
+    expect(generation, 4);
+    expect(harness.callable.calls.single.name, 'revokeLocalControl');
+    expect(harness.callable.calls.single.payload['disable'], isTrue);
+
+    // A response for the other action is rejected.
+    await expectLater(
+      harness.service.setLocalControl(_owner, _controllerId, disable: false),
+      throwsA(isA<MainControllerPairingException>()),
+    );
+    await expectLater(
+      harness.service.setLocalControl(
+        _owner.copyWith(role: UserRole.member),
+        _controllerId,
+        disable: true,
+      ),
+      throwsA(isA<MainControllerPairingException>()),
+    );
+    expect(harness.callable.calls, hasLength(2));
+  });
 
   test(
     'unapproved or unassigned members cannot send remote commands',

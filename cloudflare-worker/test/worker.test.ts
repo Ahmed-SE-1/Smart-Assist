@@ -151,6 +151,45 @@ test("Firestore preserves generic API errors while classifying HTTP authorizatio
   await assert.rejects(network.query("controllerUnpairOperations", {}), (error: unknown) => error instanceof ApiError && error.message === "Firestore is temporarily unavailable.");
 });
 
+test("Firestore REST supports nested device paths and House subcollection queries", async () => {
+  const auth = { accessToken: async () => "mock-access" } as never;
+  const calls: Array<{ url: string; body?: string }> = [];
+  const store = new FirestoreRestStore(project, auth, async (input, init) => {
+    const url = String(input); calls.push({ url, body: init?.body ? String(init.body) : undefined });
+    if (url.endsWith(":beginTransaction")) return Response.json({ transaction: "tx1" });
+    if (url.includes("/houses/house_1/devices/light_1?transaction=")) return Response.json({ fields: { channel: { integerValue: "2" } } });
+    if (url.endsWith(":commit")) return Response.json({});
+    if (url.endsWith("/houses/house_1:runQuery")) return Response.json([{ document: { name: "projects/p/databases/(default)/documents/houses/house_1/rooms/room_1", fields: {} } }]);
+    return new Response("{}", { status: 404 });
+  });
+  const rows = await store.query("rooms", { limit: 1 }, "houses/house_1");
+  assert.deepEqual(rows, [{ id: "room_1", data: {} }]);
+  assert.match(String(calls[0].body), /"collectionId":"rooms"/);
+  await store.runTransaction(async tx => {
+    const ref = { path: "houses/house_1/devices/light_1" };
+    assert.equal((await tx.get(ref)).data()?.channel, 2);
+    tx.update(ref, { isOn: true });
+  });
+  const commit = calls.find(call => call.url.endsWith(":commit"));
+  assert.match(String(commit?.body), /documents\/houses\/house_1\/devices\/light_1/);
+  assert.match(String(commit?.body), /"fieldPaths":\["isOn"\]/);
+  await assert.rejects(store.query("rooms", {}, "houses/../x"), /Invalid Firestore document path/);
+  await assert.rejects(store.runTransaction(async tx => { await tx.get({ path: "houses/h1/devices" }); }), /Invalid Firestore document path/);
+});
+
+test("command status and controller result routes require authentication", async () => {
+  const env = { FIREBASE_PROJECT_ID: project } as never;
+  const status = await worker.fetch(new Request("https://worker.test/v1/controller/commands/123e4567-e89b-42d3-a456-426614174000"), env);
+  assert.equal(status.status, 401);
+  const report = await worker.fetch(new Request("https://worker.test/v1/controller/command-results", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ controllerId: "CTRL_abcdef123456", results: [] }),
+  }), env);
+  assert.equal(report.status, 401);
+  const badMethod = await worker.fetch(new Request("https://worker.test/v1/controller/command-results"), env);
+  assert.equal(badMethod.status, 400);
+});
+
 test("Firestore maps upstream status classes and rejects malformed JSON safely", async () => {
   const auth = { accessToken: async () => "mock-access" } as never;
   for (const [status, expected] of [[401, "internal"], [403, "permission-denied"], [404, "not-found"], [429, "internal"], [503, "unavailable"]] as const) {

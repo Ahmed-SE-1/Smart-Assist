@@ -562,8 +562,11 @@ class _RoomDetailScreenState extends ConsumerState<RoomDetailScreen> {
     final detail = ref.read(devicesProvider.notifier).lastCommandMessage;
     if (mounted) {
       if (success) {
-        final status = !device.isOn ? "ON" : "OFF";
-        final sent = detail ?? '${device.name}: $status command sent.';
+        final status = !(device.pendingState ?? device.isOn) ? "ON" : "OFF";
+        final sent =
+            detail != null
+                ? '${device.name} $status: $detail'
+                : '${device.name}: $status command sent.';
 
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(sent), duration: const Duration(seconds: 2)),

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  controllerLocalControlPolicy,
   deriveControllerLocalSecretBytes,
   deriveUserLocalKey,
   issueControllerLocalCredential,
@@ -205,8 +206,48 @@ test("rotation and revocation increment generation, notify controller control to
     issueUserLocalAccess({
       env, store, uid: "owner_1", houseId: "house_1", controllerId: "CTRL_abcdef123456", now: t3,
     }),
-    /Controller local credentials are not enrolled yet/,
+    /Local control is disabled by the House owner/,
   );
+});
+
+test("owner disable sticks for the controller until the owner rotates again", async () => {
+  const store = seedReadyHouse();
+  const t1 = new Date("2026-12-09T12:00:00Z");
+  await issueControllerLocalCredential({
+    env, store, controllerId: "CTRL_abcdef123456", houseId: "house_1", credentialGeneration: 2, now: t1,
+  });
+  await rotateOrRevokeControllerLocalCredentials({
+    store, uid: "owner_1", houseId: "house_1", controllerId: "CTRL_abcdef123456", disable: true, now: t1,
+  });
+  // The controller cannot silently re-enable local control by fetching again.
+  await assert.rejects(
+    issueControllerLocalCredential({
+      env, store, controllerId: "CTRL_abcdef123456", houseId: "house_1", credentialGeneration: 2, now: t1,
+    }),
+    /disabled by the House owner/,
+  );
+  assert.equal(controllerLocalControlPolicy(store.docs.get("controllers/CTRL_abcdef123456"))?.status, "revoked");
+
+  const rotated = await rotateOrRevokeControllerLocalCredentials({
+    store, uid: "owner_1", houseId: "house_1", controllerId: "CTRL_abcdef123456", disable: false, now: t1,
+  });
+  assert.equal(rotated.status, "active");
+  const policy = controllerLocalControlPolicy(store.docs.get("controllers/CTRL_abcdef123456"));
+  assert.equal(policy?.status, "active");
+  assert.equal(policy?.localGeneration, rotated.localCredentialGeneration);
+  const reissued = await issueControllerLocalCredential({
+    env, store, controllerId: "CTRL_abcdef123456", houseId: "house_1", credentialGeneration: 2, now: t1,
+  });
+  assert.equal(reissued.localCredentialGeneration, rotated.localCredentialGeneration);
+});
+
+test("an unpair revocation is reported as inactive so a re-paired controller can enroll", () => {
+  assert.equal(controllerLocalControlPolicy(undefined), null);
+  assert.equal(controllerLocalControlPolicy({ localCredentialGeneration: "x" }), null);
+  assert.deepEqual(controllerLocalControlPolicy({
+    localCredentialGeneration: 4, localCredentialStatus: "revoked", localMinIssuedAt: 99,
+    localControlDisabledByOwner: false,
+  }), { localGeneration: 4, status: "inactive", minIssuedAt: 99 });
 });
 
 test("sliding window rate limiter enforces per-key limits and expires old events", () => {
